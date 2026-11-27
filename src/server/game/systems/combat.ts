@@ -76,7 +76,7 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
     const ang = Math.random() * Math.PI * 2;
     const rad = spread * Math.sqrt(Math.random());
     const [dx, dy, dz] = lookDir(yaw + Math.cos(ang) * rad, pitch + Math.sin(ang) * rad);
-    let best = castMap(ox, oy, oz, dx, dy, dz, MAX_RANGE);
+    let best = castMap(room.map, ox, oy, oz, dx, dy, dz, MAX_RANGE);
     let hit: Player | null = null;
     let head = false;
     for (const { q, pos } of targets) {

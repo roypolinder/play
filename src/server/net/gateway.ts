@@ -12,6 +12,7 @@ import type { Session } from './session';
 const MAX_PAYLOAD = 2048;
 const MAX_MSGS_PER_SEC = 400;
 const MAX_BUFFERED = 256 * 1024;
+const LOSSY_BUFFER_LIMIT = 6 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 class WsSession implements Session {
@@ -24,6 +25,10 @@ class WsSession implements Session {
   send(msg: ServerMsg | string): void {
     if (this.ws.readyState !== 1 || this.ws.bufferedAmount > MAX_BUFFERED) return;
     this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  sendLossy(msg: string): void {
+    if (this.ws.readyState !== 1 || this.ws.bufferedAmount > LOSSY_BUFFER_LIMIT) return;
+    this.ws.send(msg);
   }
   close(): void { this.ws.close(); }
 }

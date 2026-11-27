@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { boxes, HALF, type Material } from '@shared/map';
-import { makeTextures } from './textures';
+import type { MapDef, Material } from '@shared/maps';
+import { floorTexture, surfaceMaterial } from './textures';
+import type { Theme } from './themes';
 
 /** BoxGeometry whose UVs are scaled so textures keep a constant world size (`tile` metres per repeat). */
 function boxGeo(w: number, h: number, d: number, tile: number): THREE.BoxGeometry {
@@ -17,80 +18,109 @@ function boxGeo(w: number, h: number, d: number, tile: number): THREE.BoxGeometr
   return g;
 }
 
-const TILE: Record<Material, number> = { concrete: 3, crate: 2, wall: 4, metal: 3 };
-
 const SKY_VERT = 'varying vec3 vP; void main(){ vP=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }';
-const SKY_FRAG = `uniform vec3 top,bottom,sun; varying vec3 vP;
+const SKY_FRAG = `uniform vec3 top,bottom,sun; uniform float stars; varying vec3 vP;
+float hash(vec3 p){ p=fract(p*0.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 void main(){ float h=clamp(vP.y,0.,1.); vec3 c=mix(bottom,top,pow(h,0.55));
-  float s=max(dot(normalize(vP),sun),0.); c+=vec3(1.,.92,.75)*(pow(s,900.)*4.+pow(s,10.)*.18);
+  float s=max(dot(normalize(vP),sun),0.); c+=vec3(1.,.92,.75)*(pow(s,900.)*4.+pow(s,10.)*.18)*(1.-stars*0.7);
+  if(stars>0.5){ vec3 q=floor(normalize(vP)*180.); float r=hash(q); if(r>0.9965) c+=vec3(1.)*smoothstep(0.0,0.4,vP.y)*(0.5+0.5*hash(q+3.)); }
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
 }`;
 
-/** The static arena: lights, sky, floor, map geometry. */
+/** The 3D arena. `load()` can be called repeatedly: it swaps geometry and theme (used for map rotation and the menu preview). */
 export class World {
   readonly scene = new THREE.Scene();
   readonly sky: THREE.Mesh;
-  private readonly sun: THREE.DirectionalLight;
+  private readonly sun = new THREE.DirectionalLight(0xffffff, 1);
+  private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  private readonly skyMat: THREE.ShaderMaterial;
+  private arena: THREE.Group | null = null;
+  private shadows: boolean;
 
   constructor(shadows: boolean) {
-    const horizon = new THREE.Color(0xb7c4d2);
-    this.scene.fog = new THREE.Fog(horizon, 45, 170);
-
-    this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(300, 24, 16),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
-        uniforms: { top: { value: new THREE.Color(0x2f6fc0) }, bottom: { value: horizon }, sun: { value: new THREE.Vector3(0.45, 0.65, 0.35).normalize() } },
-      }),
-    );
+    this.shadows = shadows;
+    this.skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
+      uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sun: { value: new THREE.Vector3(0, 1, 0) }, stars: { value: 0 } },
+    });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), this.skyMat);
     this.sky.renderOrder = -1;
-    this.scene.add(this.sky);
-
-    this.scene.add(new THREE.HemisphereLight(0xd6e6ff, 0x6a6458, 1.1));
-    this.sun = new THREE.DirectionalLight(0xfff0d6, 2.6);
-    this.sun.position.set(30, 55, 22);
-    this.sun.castShadow = shadows;
     this.sun.shadow.mapSize.set(1024, 1024);
-    const c = this.sun.shadow.camera;
-    c.left = -50; c.right = 50; c.top = 50; c.bottom = -50; c.near = 1; c.far = 160;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.05;
-    this.scene.add(this.sun);
+    this.scene.add(this.sky, this.hemi, this.sun);
+  }
 
-    const tex = makeTextures();
-    const mats: Record<Material, THREE.MeshStandardMaterial> = {
-      concrete: new THREE.MeshStandardMaterial({ map: tex.concrete, roughness: 0.95 }),
-      crate: new THREE.MeshStandardMaterial({ map: tex.crate, roughness: 0.85 }),
-      wall: new THREE.MeshStandardMaterial({ map: tex.wall, roughness: 0.7, metalness: 0.15 }),
-      metal: new THREE.MeshStandardMaterial({ map: tex.metal, roughness: 0.45, metalness: 0.5 }),
-    };
+  setShadows(on: boolean): void { this.shadows = on; this.sun.castShadow = on; }
 
-    tex.floor.repeat.set((HALF * 2 + 2) / 4, (HALF * 2 + 2) / 4);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2 + 2, HALF * 2 + 2), new THREE.MeshStandardMaterial({ map: tex.floor, roughness: 1 }));
+  load(map: MapDef, theme: Theme): void {
+    this.disposeArena();
+    const arena = new THREE.Group();
+    this.arena = arena;
+    this.scene.add(arena);
+
+    // atmosphere
+    const u = this.skyMat.uniforms as { top: { value: THREE.Color }; bottom: { value: THREE.Color }; sun: { value: THREE.Vector3 }; stars: { value: number } };
+    u.top.value.setHex(theme.sky.top); u.bottom.value.setHex(theme.sky.bottom);
+    u.sun.value.set(...theme.sky.sunDir).normalize();
+    u.stars.value = theme.sky.stars ? 1 : 0;
+    this.scene.fog = new THREE.Fog(theme.fog.color, theme.fog.near, theme.fog.far);
+    this.hemi.color.setHex(theme.hemi.sky); this.hemi.groundColor.setHex(theme.hemi.ground); this.hemi.intensity = theme.hemi.intensity;
+    this.sun.color.setHex(theme.sun.color); this.sun.intensity = theme.sun.intensity; this.sun.position.set(...theme.sun.pos);
+    this.sun.castShadow = this.shadows;
+    const ext = map.half + 12, c = this.sun.shadow.camera;
+    c.left = -ext; c.right = ext; c.top = ext; c.bottom = -ext; c.near = 1; c.far = 170;
+    c.updateProjectionMatrix();
+
+    // materials per role
+    const mats = {} as Record<Material, THREE.MeshStandardMaterial>;
+    for (const role of Object.keys(theme.surfaces) as Material[]) mats[role] = surfaceMaterial(theme.surfaces[role]);
+
+    // floor
+    const size = map.half * 2 + 2;
+    const ft = floorTexture(theme.floor.style, theme.floor.base, theme.floor.accent);
+    ft.repeat.set(size / 4, size / 4);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ map: ft, roughness: 1 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    arena.add(floor);
 
-    for (const b of boxes) {
-      const m = new THREE.Mesh(boxGeo(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, TILE[b.mat]), mats[b.mat]);
+    // geometry
+    for (const b of map.boxes) {
+      const m = new THREE.Mesh(boxGeo(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, theme.surfaces[b.mat].tile), mats[b.mat]);
       m.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
       m.castShadow = true;
       m.receiveShadow = true;
-      this.scene.add(m);
+      arena.add(m);
     }
 
-    const neon = (x: number, z: number, w: number, d: number, color: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.25, d), new THREE.MeshBasicMaterial({ color }));
-      m.position.set(x, 6.5, z);
-      this.scene.add(m);
-    };
-    const o = HALF - 0.05;
-    neon(0, -o, HALF * 2, 0.1, 0x20e0ff);
-    neon(0, o, HALF * 2, 0.1, 0xff3fa4);
-    neon(-o, 0, 0.1, HALF * 2, 0xffb020);
-    neon(o, 0, 0.1, HALF * 2, 0x60ff70);
+    if (theme.strips) {
+      const o = map.half - 0.05, len = map.half * 2;
+      const strip = (x: number, z: number, w: number, d: number, color: number) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.25, d), new THREE.MeshBasicMaterial({ color }));
+        m.position.set(x, 6.5, z);
+        arena.add(m);
+      };
+      strip(0, -o, len, 0.1, theme.strips[0]); strip(0, o, len, 0.1, theme.strips[1]);
+      strip(-o, 0, 0.1, len, theme.strips[2]); strip(o, 0, 0.1, len, theme.strips[3]);
+    }
   }
 
-  setShadows(on: boolean): void { this.sun.castShadow = on; }
+  private disposeArena(): void {
+    if (!this.arena) return;
+    this.scene.remove(this.arena);
+    const seen = new Set<{ dispose(): void }>();
+    this.arena.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      seen.add(o.geometry as THREE.BufferGeometry);
+      for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+        const m = mat as THREE.MeshStandardMaterial;
+        if (m.map) seen.add(m.map);
+        seen.add(m);
+      }
+    });
+    for (const d of seen) d.dispose();
+    this.arena = null;
+  }
 }

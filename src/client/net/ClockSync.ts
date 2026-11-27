@@ -23,7 +23,7 @@ export class ClockSync {
     for (const s of this.samples) if (s > best) best = s;
     this.offset = best;
     this.jitter = Math.max(best - sample, this.jitter * 0.985);
-    const target = clamp(SNAPSHOT_MS * 2.1 + this.jitter * 1.2, 75, 260);
+    const target = clamp(SNAPSHOT_MS * 2.1 + this.jitter * 1.2, 75, 300);
     this.delay = this.ready ? this.delay + (target - this.delay) * (target > this.delay ? 0.4 : 0.02) : target;
     this.ready = true;
   }

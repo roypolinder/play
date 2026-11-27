@@ -1,13 +1,13 @@
 # Call of Jemoeder
 
-Multiplayer arena FPS in the browser: Team Deathmatch, create-a-class, 9 weapons with attachments,
-perks, frag grenades and a UAV killstreak. TypeScript, Three.js client, authoritative Node.js server over WebSockets.
+Multiplayer arena FPS in the browser (desktop and phone): Team Deathmatch on 4 themed maps, create-a-class,
+9 weapons with attachments, perks, frag grenades and a UAV killstreak. TypeScript, Three.js client, authoritative Node.js server over WebSockets.
 All models, textures and sounds are generated in code: no asset files.
 
 ## Develop
 ```bash
 npm install
-npm run dev        # http://localhost:5173 (Vite hot reload + auto-restarting server). Open two tabs to test.
+npm run dev        # http://localhost:5173  (add ?touch=1 to test the mobile controls on desktop) (Vite hot reload + auto-restarting server). Open two tabs to test.
 npm test           # unit + integration tests (real WebSocket bots)
 npm run typecheck
 npm run build      # -> dist/client (static) + dist/server/index.js (single-file server)

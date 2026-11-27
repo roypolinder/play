@@ -6,5 +6,7 @@ export interface Session {
   readonly ip: string;
   player: Player | null;
   send(msg: ServerMsg | string): void;
+  /** For stale-able data (snapshots): dropped if the connection is already backed up, so lag never queues up. */
+  sendLossy(msg: string): void;
   close(): void;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { stepGrenade, type GrenadeState } from '@shared/sim';
+import type { Arena } from '../core/Arena';
 
 interface Live { mesh: THREE.Mesh; g: GrenadeState }
 
@@ -9,7 +10,7 @@ export class Grenades {
   private readonly geo = new THREE.SphereGeometry(0.1, 10, 8);
   private readonly mat = new THREE.MeshStandardMaterial({ color: 0x3b4a3a, roughness: 0.5, metalness: 0.4 });
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Scene, private readonly arena: Arena) {}
 
   spawn(id: number, o: [number, number, number], v: [number, number, number]): void {
     const mesh = new THREE.Mesh(this.geo, this.mat);
@@ -29,7 +30,7 @@ export class Grenades {
   update(dt: number): void {
     for (const l of this.live.values()) {
       let rest = Math.min(dt, 0.1);
-      while (rest > 0) { const h = Math.min(rest, 1 / 60); stepGrenade(l.g, h); rest -= h; }
+      while (rest > 0) { const h = Math.min(rest, 1 / 60); stepGrenade(l.g, h, this.arena.map); rest -= h; }
       l.mesh.position.set(l.g.x, l.g.y, l.g.z);
       l.mesh.rotation.x += dt * 8;
     }

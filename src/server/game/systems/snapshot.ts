@@ -22,8 +22,8 @@ export function sendSnapshots(room: Room, now: number): void {
     const me = JSON.stringify({
       x: r4(p.x), y: r4(p.y), z: r4(p.z), vx: r4(p.vx), vy: r4(p.vy), vz: r4(p.vz), og: p.og ? 1 : 0,
       a: p.mag[p.slot], rs: p.res[p.slot], g: p.grenades, rl: p.reloading ? 1 : 0, sl: p.slot,
-      uav: Math.max(0, room.uavUntil[p.team] - now), sk: p.streak,
+      uav: Math.max(0, room.uavUntil[p.team] - now), sk: p.streak, rtt: Math.round(p.rtt),
     });
-    p.send(`{"t":"s","n":${now},"ack":${p.lastSeq},"me":${me},"p":${shared}}`);
+    p.sendLossy(`{"t":"s","n":${now},"ack":${p.lastSeq},"me":${me},"p":${shared}}`);
   }
 }

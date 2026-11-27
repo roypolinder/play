@@ -2,6 +2,7 @@
 import type { ClientMsg } from '@shared/protocol';
 import { SNAPSHOT_MS } from '@shared/constants';
 import { sanitizeLoadout } from '@shared/loadout';
+import { isMapChoice } from '@shared/maps';
 import type { Config } from '../config';
 import type { Session } from '../net/session';
 import { Player } from './Player';
@@ -72,14 +73,14 @@ export class GameServer {
   }
 
   private join(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): void {
-    const room = this.rooms.getOrCreate(msg.room);
+    const room = this.rooms.getOrCreate(msg.room, isMapChoice(msg.map) ? msg.map : 'rotate');
     if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }
     if (room.players.size >= this.cfg.maxPerRoom) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
     const p = new Player(room.nextId++, session, room, cleanName(msg.name), pickTeam(room), sanitizeLoadout(msg.loadout));
     session.player = p;
     room.players.set(p.id, p);
     p.send({
-      t: 'welcome', id: p.id, team: p.team, room: room.name, killLimit: this.cfg.scoreLimit, loadout: p.loadout,
+      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: this.cfg.scoreLimit, loadout: p.loadout,
       players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
     });
     spawnPlayer(room, p);

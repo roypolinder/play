@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import type { ClientMsg, ServerMsg, MeState, PlayerSnap } from '@shared/protocol';
+import { MAPS, type MapDef } from '@shared/maps';
 import { createServer } from '../src/server/index';
 import { loadConfig } from '../src/server/config';
 
@@ -19,6 +20,7 @@ export interface Bot {
   events: ServerMsg[];
   id: number;
   team: number;
+  map: MapDef;
   spd: number;
   seq: number;
   me: MeState | null;
@@ -33,7 +35,7 @@ export function connectBot(url: string, origin: string | null, join: Partial<Ext
   return new Promise((resolve) => {
     const ws = new WebSocket(url, origin ? { headers: { Origin: origin } } : undefined);
     const bot: Bot = {
-      ws, events: [], id: 0, team: -1, spd: 1, seq: 0, me: null, players: [], closed: false,
+      ws, events: [], id: 0, team: -1, map: MAPS.warehouse, spd: 1, seq: 0, me: null, players: [], closed: false,
       send: (m) => ws.send(typeof m === 'string' ? m : JSON.stringify(m)),
       has: (t) => bot.events.some((e) => e.t === t),
       count: (t) => bot.events.filter((e) => e.t === t).length,
@@ -41,7 +43,7 @@ export function connectBot(url: string, origin: string | null, join: Partial<Ext
     ws.on('open', () => bot.send({ t: 'join', ...join }));
     ws.on('message', (d) => {
       const m = JSON.parse(d.toString()) as ServerMsg;
-      if (m.t === 'welcome') { bot.id = m.id; bot.team = m.team; }
+      if (m.t === 'welcome') { bot.id = m.id; bot.team = m.team; bot.map = MAPS[m.map]; }
       if (m.t === 'respawn') bot.spd = m.spd;
       if (m.t === 's') { bot.me = m.me; bot.players = m.p; }
       if (m.t === 'ping') bot.send({ t: 'pong', n: m.n });

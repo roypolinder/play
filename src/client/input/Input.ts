@@ -1,7 +1,7 @@
 import { Emitter } from '../core/Emitter';
 
 export interface InputEvents {
-  lock: boolean; // pointer lock gained/lost
+  lock: boolean; // pointer lock (desktop) or "playing" (touch) gained/lost
   reload: undefined;
   slot: 0 | 1;
   cycle: 1 | -1;
@@ -10,25 +10,41 @@ export interface InputEvents {
   scoreboard: boolean;
 }
 
-/** Keyboard + mouse + pointer lock. Polled state for continuous input, events for one-shot actions. */
+export const detectTouch = (): boolean =>
+  new URLSearchParams(location.search).has('touch') || window.matchMedia('(pointer: coarse)').matches;
+
+/**
+ * Keyboard + mouse + pointer lock, or on-screen touch controls. Polled state for continuous input,
+ * events for one-shot actions. TouchControls drives the same fields, so gameplay code is input-agnostic.
+ */
 export class Input {
   readonly events = new Emitter<InputEvents>();
+  readonly touchMode = detectTouch();
   readonly keys = new Set<string>();
   fireHeld = false;
   fireEdge = false;
   adsHeld = false;
   locked = false;
-  /** Set false while typing in chat: gameplay keys are ignored. */
+  /** Set true while typing in chat: gameplay keys are ignored. */
   typing = false;
+  /** Analog stick (touch): forward/back and strafe, -1..1. */
+  touchMove = { f: 0, s: 0 };
+  touchJump = false;
   private dx = 0;
   private dy = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     document.addEventListener('pointerlockchange', () => {
+      if (this.touchMode) return;
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) this.releaseAll();
       this.events.emit('lock', this.locked);
     });
+    if (!this.touchMode) this.bindDesktop();
+    window.addEventListener('blur', () => this.releaseAll());
+  }
+
+  private bindDesktop(): void {
     document.addEventListener('mousemove', (e) => { if (this.locked) { this.dx += e.movementX; this.dy += e.movementY; } });
     document.addEventListener('mousedown', (e) => {
       if (!this.locked || this.typing) return;
@@ -48,7 +64,6 @@ export class Input {
       this.keys.delete(e.code);
       if (e.code === 'Tab') { e.preventDefault(); this.events.emit('scoreboard', false); }
     });
-    window.addEventListener('blur', () => this.releaseAll());
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -64,17 +79,39 @@ export class Input {
     if (e.code === 'Digit2') this.events.emit('slot', 1);
   }
 
-  private releaseAll(): void { this.keys.clear(); this.fireHeld = false; this.adsHeld = false; }
+  private releaseAll(): void {
+    this.keys.clear(); this.fireHeld = false; this.adsHeld = false;
+    this.touchMove.f = this.touchMove.s = 0; this.touchJump = false;
+  }
 
-  requestLock(): void { void this.canvas.requestPointerLock?.(); }
-  exitLock(): void { document.exitPointerLock?.(); }
+  /** Desktop: capture the mouse. Touch: start "playing" (shows the on-screen controls). */
+  requestLock(): void {
+    if (this.touchMode) { this.locked = true; this.events.emit('lock', true); return; }
+    void this.canvas.requestPointerLock?.();
+  }
+  exitLock(): void {
+    if (this.touchMode) {
+      if (!this.locked) return;
+      this.locked = false; this.releaseAll(); this.events.emit('lock', false);
+      return;
+    }
+    document.exitPointerLock?.();
+  }
 
   /** Gameplay axes (zero while paused/typing). */
   get active(): boolean { return this.locked && !this.typing; }
-  get forward(): number { return this.active ? (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) : 0; }
-  get strafe(): number { return this.active ? (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) : 0; }
-  get jump(): boolean { return this.active && this.keys.has('Space'); }
+  get forward(): number {
+    if (!this.active) return 0;
+    return this.touchMode ? this.touchMove.f : (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+  }
+  get strafe(): number {
+    if (!this.active) return 0;
+    return this.touchMode ? this.touchMove.s : (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+  }
+  get jump(): boolean { return this.active && (this.touchMode ? this.touchJump : this.keys.has('Space')); }
 
+  /** Look input in pixels (mouse movement or touch drag). */
+  addLook(dx: number, dy: number): void { this.dx += dx; this.dy += dy; }
   consumeLook(): [number, number] {
     const out: [number, number] = [this.dx, this.dy];
     this.dx = this.dy = 0;

@@ -96,9 +96,20 @@ export class Hud {
     });
   }
 
-  setAim(zoom: number, scoped: boolean): void {
-    document.body.classList.toggle('scoped', scoped);
-    $('crosshair').style.opacity = zoom > 0.5 ? '0' : '1';
+  /** What the player sees at screen centre: hip-fire crosshair, red-dot sight, iron-sight cross, or a full scope. */
+  setAim(mode: 'hip' | 'dot' | 'iron' | 'scope'): void {
+    const b = document.body.classList;
+    b.toggle('scoped', mode === 'scope');
+    b.toggle('ret-dot', mode === 'dot');
+    b.toggle('ret-iron', mode === 'iron');
+    $('crosshair').style.opacity = mode === 'hip' ? '1' : '0';
+  }
+
+  /** Connection quality hint (shown when the link is jittery or stalled). */
+  netWarning(text: string): void {
+    const n = $('netwarn');
+    n.textContent = text;
+    show(n, text !== '');
   }
 
   setUav(on: boolean): void { show($('uavtag'), on); }

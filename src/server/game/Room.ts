@@ -1,6 +1,7 @@
 import type { ServerMsg } from '@shared/protocol';
 import type { GrenadeState } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
+import { MAPS, type MapDef, type MapId } from '@shared/maps';
 import type { Player } from './Player';
 
 export interface ServerGrenade extends GrenadeState { id: number; owner: number; team: TeamId; born: number }
@@ -16,7 +17,21 @@ export class Room {
   nextGrenadeId = 1;
   lastSim = Date.now();
 
-  constructor(readonly name: string) {}
+  map: MapDef;
+  private mapIndex = 0;
+
+  /** `rotation` is the list of maps this room cycles through, one per round. */
+  constructor(readonly name: string, private readonly rotation: MapId[]) {
+    this.map = MAPS[rotation[0] as MapId];
+  }
+
+  /** Switch to the next map in the rotation (no-op for single-map rooms). */
+  advanceMap(): boolean {
+    if (this.rotation.length < 2) return false;
+    this.mapIndex = (this.mapIndex + 1) % this.rotation.length;
+    this.map = MAPS[this.rotation[this.mapIndex] as MapId];
+    return true;
+  }
 
   broadcast(msg: ServerMsg, except: Player | null = null): void {
     const raw = JSON.stringify(msg);

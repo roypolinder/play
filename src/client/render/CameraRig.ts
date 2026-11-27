@@ -18,9 +18,9 @@ export class CameraRig {
   }
 
   /** Slow cinematic orbit around the arena (main menu). */
-  orbitMenu(dt: number): void {
+  orbitMenu(dt: number, half: number): void {
     this.orbit += dt * 0.08;
-    this.camera.position.set(Math.cos(this.orbit) * 30, 13, Math.sin(this.orbit) * 30);
+    this.camera.position.set(Math.cos(this.orbit) * half * 0.75, half * 0.33, Math.sin(this.orbit) * half * 0.75);
     this.camera.lookAt(0, 2, 0);
     this.setFov(70);
   }

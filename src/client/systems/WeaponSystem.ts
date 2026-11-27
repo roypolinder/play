@@ -5,6 +5,7 @@ import type { MeState } from '@shared/protocol';
 import type { Sound } from '../audio/Sound';
 import type { Connection } from '../net/Connection';
 import type { ClockSync } from '../net/ClockSync';
+import type { Arena } from '../core/Arena';
 import type { LocalPlayer } from '../entities/LocalPlayer';
 import type { Input } from '../input/Input';
 import type { Effects } from '../render/Effects';
@@ -28,6 +29,7 @@ export class WeaponSystem {
     private readonly fx: Effects,
     private readonly sound: Sound,
     private readonly clock: ClockSync,
+    private readonly arena: Arena,
   ) {}
 
   get reloading(): boolean { return performance.now() < this.reloadingUntil; }
@@ -48,7 +50,8 @@ export class WeaponSystem {
     this.view.setZoom(this.zoom);
     this.local.recoverKick(dt);
     const edge = this.input.consumeFireEdge();
-    if (canAct && this.local.alive && this.input.fireHeld && (this.local.weapon.auto || edge)) this.fire();
+    // `edge` latches a quick tap/click that was released before this frame, so short taps (touch!) never get lost.
+    if (canAct && this.local.alive && (edge || (this.input.fireHeld && this.local.weapon.auto))) this.fire();
   }
 
   switchSlot(slot: 0 | 1): void {
@@ -106,30 +109,34 @@ export class WeaponSystem {
     l.mag[l.slot]--;
     this.ammoSyncAt = now;
     this.nextFire = now + w.rate * 1000;
+    // The aim at the moment of the shot. The server hits exactly this ray, and the local tracer/impact must use it too:
+    // recoil is applied AFTER, so it only affects the NEXT shot.
+    const yaw = l.yaw, pitch = l.pitch;
     const ads = this.zoom > 0.6;
-    this.net.send({ t: 'f', yaw: l.yaw, pitch: l.pitch, ads: ads ? 1 : 0, d: Math.round(this.clock.delay) });
+    this.net.send({ t: 'f', yaw, pitch, ads: ads ? 1 : 0, d: Math.round(this.clock.delay) });
     this.sound.shot(w.id, 0.9, 0, w.silent);
+
+    // local tracers + impacts against the map (players are resolved by the server)
+    const eye = new THREE.Vector3(l.move.x, l.move.y + PLAYER.eye, l.move.z);
+    const dir = lookDir(yaw, pitch);
+    const spreadHint = ads ? w.adsSpread : w.hipSpread;
+    const from = eye.clone().add(new THREE.Vector3(dir[0] * 0.6, dir[1] * 0.6 - 0.12, dir[2] * 0.6))
+      .add(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(ads ? 0.04 : 0.18));
+    if (ads) from.y += 0.1; // while aiming the gun sits at the crosshair: start the tracer near the sight line
+    for (let i = 0; i < w.pellets; i++) {
+      const a = Math.random() * Math.PI * 2, r = spreadHint * Math.sqrt(Math.random());
+      const d = lookDir(yaw + Math.cos(a) * r, pitch + Math.sin(a) * r);
+      const dist = castMap(this.arena.map, eye.x, eye.y, eye.z, d[0], d[1], d[2], 120);
+      const end = new THREE.Vector3(eye.x + d[0] * dist, eye.y + d[1] * dist, eye.z + d[2] * dist);
+      if (dist < 120) this.fx.burst(end, 0xddddcc, 4, 2.5);
+      this.fx.tracer(from, end);
+    }
 
     // recoil: kick the camera up (recovers automatically), jitter slightly sideways
     const k = w.kick * (ads ? 0.55 : 1);
     l.pitch += k; l.kickDebt += k;
     l.yaw += (Math.random() - 0.5) * k * 0.6;
     this.view.kick(w.kick * 90);
-
-    // local tracers + impacts against the map (players are resolved by the server)
-    const eye = new THREE.Vector3(l.move.x, l.move.y + PLAYER.eye, l.move.z);
-    const dir = lookDir(l.yaw, l.pitch);
-    const spreadHint = ads ? w.adsSpread : w.hipSpread;
-    const from = eye.clone().add(new THREE.Vector3(dir[0] * 0.6, dir[1] * 0.6 - 0.12, dir[2] * 0.6))
-      .add(new THREE.Vector3(Math.cos(l.yaw), 0, -Math.sin(l.yaw)).multiplyScalar(0.18));
-    for (let i = 0; i < w.pellets; i++) {
-      const a = Math.random() * Math.PI * 2, r = spreadHint * Math.sqrt(Math.random());
-      const d = lookDir(l.yaw + Math.cos(a) * r, l.pitch + Math.sin(a) * r);
-      const dist = castMap(eye.x, eye.y, eye.z, d[0], d[1], d[2], 120);
-      const end = new THREE.Vector3(eye.x + d[0] * dist, eye.y + d[1] * dist, eye.z + d[2] * dist);
-      if (dist < 120) this.fx.burst(end, 0xddddcc, 4, 2.5);
-      this.fx.tracer(from, end);
-    }
     if (l.mag[l.slot] <= 0 && l.res[l.slot] > 0) this.startReloadLocal();
   }
 

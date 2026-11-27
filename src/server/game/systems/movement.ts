@@ -4,7 +4,7 @@ import { clamp } from '@shared/math';
 import type { Player } from '../Player';
 
 const CMD_RATE = 62; // commands/second a client may send (60 Hz + slack)
-const BUCKET = 30;
+const BUCKET = 45; // ~0.7 s of burst, so a WiFi hiccup doesn't make the server drop inputs
 
 /** Re-simulate client input commands authoritatively. Over-rate commands are dropped (anti speed-hack). */
 export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
@@ -15,7 +15,7 @@ export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
     p.lastSeq = seq;
     if (p.tokens < 1 || !p.alive) continue;
     p.tokens--;
-    stepMove(p, { f, s, j: j === 1, yaw });
+    stepMove(p, { f, s, j: j === 1, yaw }, p.room.map);
     p.yaw = yaw;
     p.pitch = clamp(pitch, -1.55, 1.55);
   }

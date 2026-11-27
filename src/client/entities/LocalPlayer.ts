@@ -4,6 +4,7 @@ import { clamp } from '@shared/math';
 import { effectiveStats, sanitizeLoadout, speedMult, DEFAULT_CLASSES, type Loadout } from '@shared/loadout';
 import { newMoveState, stepMove, type MoveCmd } from '@shared/sim';
 import type { WeaponDef } from '@shared/weapons';
+import type { Arena } from '../core/Arena';
 
 interface PendingCmd extends MoveCmd { seq: number }
 
@@ -26,6 +27,10 @@ export class LocalPlayer {
 
   private seq = 0;
   private pending: PendingCmd[] = [];
+  /** Visual offset that hides small server corrections (decays to zero) so the view never visibly snaps. */
+  readonly visual = { x: 0, y: 0, z: 0 };
+
+  constructor(private readonly arena: Arena) {}
 
   get weapon(): WeaponDef { return this.stats[this.slot]; }
   get speed(): number { return Math.hypot(this.move.vx, this.move.vz); }
@@ -38,6 +43,7 @@ export class LocalPlayer {
     this.pitch = 0;
     this.kickDebt = 0;
     this.pending = [];
+    this.resetVisual();
     this.alive = true;
     this.maxHp = m.mh;
     this.hp = m.mh;
@@ -71,7 +77,7 @@ export class LocalPlayer {
   stepFixed(f: number, s: number, j: boolean): { cmd: CmdTuple; jumped: boolean } {
     const wasGround = this.move.og;
     const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw };
-    stepMove(this.move, cmd);
+    stepMove(this.move, cmd, this.arena.map);
     this.pending.push({ ...cmd });
     if (this.pending.length > 180) this.pending.splice(0, this.pending.length - 180);
     return {
@@ -84,7 +90,20 @@ export class LocalPlayer {
   reconcile(me: MeState, ack: number): void {
     this.pending = this.pending.filter((c) => c.seq > ack);
     if (!this.alive) return;
+    const px = this.move.x, py = this.move.y, pz = this.move.z;
     Object.assign(this.move, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og });
-    for (const c of this.pending) stepMove(this.move, c);
+    for (const c of this.pending) stepMove(this.move, c, this.arena.map);
+    const ex = px - this.move.x, ey = py - this.move.y, ez = pz - this.move.z;
+    if (Math.hypot(ex, ey, ez) > 2.5) { this.visual.x = this.visual.y = this.visual.z = 0; return; } // teleport: don't smooth
+    this.visual.x += ex; this.visual.y += ey; this.visual.z += ez;
   }
+
+  /** Decay the visual correction offset. */
+  smooth(dt: number): void {
+    const k = Math.exp(-dt * 9);
+    this.visual.x *= k; this.visual.y *= k; this.visual.z *= k;
+  }
+
+  /** Respawn/teleport: forget any smoothing. */
+  resetVisual(): void { this.visual.x = this.visual.y = this.visual.z = 0; }
 }

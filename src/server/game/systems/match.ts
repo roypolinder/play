@@ -3,7 +3,6 @@ import type { BoardRow, ServerMsg } from '@shared/protocol';
 import { RESPAWN_MS, SPAWN_PROTECT_MS } from '@shared/constants';
 import { LETHALS, UAV } from '@shared/equipment';
 import { effectiveStats, maxHpFor, speedMult } from '@shared/loadout';
-import { SPAWNS } from '@shared/map';
 import { r2, r4 } from '@shared/math';
 import type { TeamId } from '@shared/teams';
 import type { WeaponId } from '@shared/weapons';
@@ -32,7 +31,7 @@ function applyLoadout(p: Player): void {
 export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
   applyLoadout(p);
   const enemies = [...room.players.values()].filter((q) => q.team !== p.team && q.alive);
-  const best = SPAWNS.map((s) => {
+  const best = room.map.spawns.map((s) => {
     let d = Infinity;
     for (const q of enemies) d = Math.min(d, Math.hypot(q.x - s.x, q.z - s.z));
     return { s, d: d + Math.random() * 6 };
@@ -88,8 +87,9 @@ export function tickMatch(room: Room, now: number, scoreLimit: number): void {
   } else if (now >= room.nextRoundAt) {
     room.state = 'play';
     room.resetRound();
+    room.advanceMap();
+    room.broadcast({ t: 'newround', map: room.map.id });
     for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; spawnPlayer(room, p, now); }
-    room.broadcast({ t: 'newround' });
     room.broadcast(boardMsg(room));
     return;
   }

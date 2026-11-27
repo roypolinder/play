@@ -49,6 +49,21 @@ client                                   server (30 Hz snapshots)
 | `audio/` | synthesized `Sound`, `spatial` |
 | `ui/` | `Screens` (menu/pause), `ClassEditor`, `Hud`, `KillFeed`, `Chat`, `Scoreboard` |
 
+## Maps
+A map is data (`MapDef`: boxes + spawns + half-size). Physics functions take the map as a parameter (`stepMove(s, cmd, map)`,
+`castMap(map, ...)`), so different rooms can play different maps at the same time. Each room either fixes one map or rotates
+through all of them, one per round (`Room.advanceMap`). The client swaps the 3D world with `World.load(map, theme)`.
+
+## Input
+`input/Input.ts` exposes the same polled state for keyboard/mouse and touch. `ui/TouchControls.ts` (floating stick, look zone,
+buttons) just writes into it, so gameplay code does not know which device is used.
+
+## Connection quality
+Everything runs over one WebSocket (TCP). To cope with jittery WiFi: the server never queues stale snapshots
+(`sendLossy`), the client sends input at ~30 Hz, the interpolation buffer adapts to measured jitter (`ClockSync`),
+small server corrections are smoothed visually (`LocalPlayer.visual`), and the HUD shows ping/jitter. A UDP-style transport
+(WebRTC data channels) would be the next step if TCP head-of-line blocking is still a problem.
+
 ## Recipes
 **Add a weapon**: add its id to `WeaponId` and an entry in `shared/weapons.ts`; add a builder in
 `client/render/models/guns.ts` (and a sound case in `audio/Sound.ts` if you want a custom one). It appears in the class editor automatically.
@@ -58,6 +73,8 @@ client                                   server (30 Hz snapshots)
 **Add a message**: extend `ClientMsg`/`ServerMsg` in `shared/protocol.ts`, validate it in `server/net/parse.ts`, handle it in
 `GameServer.onMessage` (server) and `net.on(...)` (client).
 
-**Add a map**: edit `shared/map.ts` (boxes + spawns). Rendering, collision, minimap and bullets all read from it.
+**Add a map**: write a builder in `shared/maps/` (see `warehouse.ts`; `MapBuilder` has `block`, `building`, `spawn`...), add its id to `MapId`
+(`maps/types.ts`), register it in `maps/index.ts`, and add a visual theme in `client/render/themes.ts` (palette, sky, fog, lights, texture styles).
+The tests then check automatically that its spawns are clear and reachable. Collision, rendering, minimap and bullets all read the map.
 
 **Add a game mode / system**: add a module under `server/game/systems/` that operates on a `Room`, and call it from `GameServer.tick`.

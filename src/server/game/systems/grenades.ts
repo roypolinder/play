@@ -31,7 +31,7 @@ function explode(room: Room, g: ServerGrenade, now: number): void {
     if (dist > GRENADE.radius) continue;
     if (dist > 0.6) {
       const dx = (cx - g.x) / dist, dy = (cy - g.y) / dist, dz = (cz - g.z) / dist;
-      if (castMap(g.x, g.y, g.z, dx, dy, dz, dist) < dist - 0.6) continue; // blocked by cover
+      if (castMap(room.map, g.x, g.y, g.z, dx, dy, dz, dist) < dist - 0.6) continue; // blocked by cover
     }
     let d = GRENADE.maxDmg * (1 - dist / GRENADE.radius);
     if (q.loadout.perks.includes('flak')) d *= 0.4;
@@ -50,7 +50,7 @@ export function simulateGrenades(room: Room, now: number): void {
   if (!room.grenades.length) return;
   while (dt > 0) {
     const h = Math.min(dt, 1 / 60);
-    for (const g of room.grenades) stepGrenade(g, h);
+    for (const g of room.grenades) stepGrenade(g, h, room.map);
     dt -= h;
   }
   room.grenades = room.grenades.filter((g) => {

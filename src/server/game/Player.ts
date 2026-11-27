@@ -52,4 +52,5 @@ export class Player implements MoveState {
   get weapon(): WeaponDef { return this.stats[this.slot]; }
 
   send(msg: ServerMsg | string): void { this.session.send(msg); }
+  sendLossy(msg: string): void { this.session.sendLossy(msg); }
 }

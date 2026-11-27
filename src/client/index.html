@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0e12">
 <title>Call of Jemoeder</title>
 </head>
 <body>
@@ -13,9 +15,11 @@
   <div id="dmgdir"></div>
   <div id="scope"></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="reticle"><i class="ring"></i><i class="dot"></i><i class="h"></i><i class="v"></i></div>
   <div id="hitmarker"></div>
   <div id="minimapbox"><canvas id="minimap" width="300" height="300"></canvas><div id="uavtag" class="hidden">UAV ONLINE</div></div>
   <div id="stats">0 fps · 0 ms</div>
+  <div id="netwarn" class="hidden"></div>
   <div id="killfeed"></div>
   <div id="teamscore"><span id="ts0">0</span><b id="tl">30</b><span id="ts1">0</span></div>
   <div id="banner"></div>
@@ -54,6 +58,8 @@
       <h2>TEAM DEATHMATCH</h2>
       <p class="mode">First team to <b id="limit">30</b> kills wins. Three-kill streak calls in a UAV.</p>
       <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
+      <div class="lbl maplbl">MAP</div>
+      <div id="mapcards"></div>
       <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       <label>Room code <input id="room" maxlength="16" autocomplete="off" spellcheck="false"></label>
       <div class="row">
@@ -77,6 +83,8 @@
     </section>
   </div>
 </div>
+<div id="touch" class="hidden"></div>
+<div id="rotate">Rotate your device to landscape</div>
 <script type="module" src="./main.ts"></script>
 </body>
 </html>

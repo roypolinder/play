@@ -1,5 +1,5 @@
 /** Deterministic movement, ray and grenade physics. Runs identically on client (prediction) and server. */
-import { boxes, HALF } from './map';
+import type { MapBox, MapDef } from './maps/types';
 import { DT, PLAYER } from './constants';
 
 export interface MoveState { x: number; y: number; z: number; vx: number; vy: number; vz: number; og: boolean; spd: number }
@@ -15,7 +15,7 @@ const EPS = 1e-4;
 
 export const newMoveState = (x = 0, y = 0, z = 0): MoveState => ({ x, y, z, vx: 0, vy: 0, vz: 0, og: false, spd: 1 });
 
-function overlaps(s: MoveState, b: (typeof boxes)[number]): boolean {
+function overlaps(s: MoveState, b: MapBox): boolean {
   const r = PLAYER.r;
   return s.x + r > b.x0 && s.x - r < b.x1 && s.y + PLAYER.h > b.y0 && s.y < b.y1 && s.z + r > b.z0 && s.z - r < b.z1;
 }
@@ -25,7 +25,7 @@ function approach(v: number, target: number, amount: number): number {
 }
 
 /** Advance one fixed step (DT). Mutates `s`. */
-export function stepMove(s: MoveState, cmd: MoveCmd): void {
+export function stepMove(s: MoveState, cmd: MoveCmd, map: MapDef): void {
   const sin = Math.sin(cmd.yaw), cos = Math.cos(cmd.yaw);
   let wx = -sin * cmd.f + cos * cmd.s;
   let wz = -cos * cmd.f - sin * cmd.s;
@@ -41,14 +41,14 @@ export function stepMove(s: MoveState, cmd: MoveCmd): void {
 
   const r = PLAYER.r;
   s.x += s.vx * DT;
-  for (const b of boxes) {
+  for (const b of map.boxes) {
     if (overlaps(s, b)) {
       if (s.vx > 0) s.x = b.x0 - r - EPS; else if (s.vx < 0) s.x = b.x1 + r + EPS;
       s.vx = 0;
     }
   }
   s.z += s.vz * DT;
-  for (const b of boxes) {
+  for (const b of map.boxes) {
     if (overlaps(s, b)) {
       if (s.vz > 0) s.z = b.z0 - r - EPS; else if (s.vz < 0) s.z = b.z1 + r + EPS;
       s.vz = 0;
@@ -56,14 +56,14 @@ export function stepMove(s: MoveState, cmd: MoveCmd): void {
   }
   s.y += s.vy * DT;
   s.og = false;
-  for (const b of boxes) {
+  for (const b of map.boxes) {
     if (overlaps(s, b)) {
       if (s.vy <= 0) { s.y = b.y1; s.og = true; } else { s.y = b.y0 - PLAYER.h - EPS; }
       s.vy = 0;
     }
   }
   if (s.y <= 0) { s.y = 0; s.vy = 0; s.og = true; }
-  const lim = HALF - r;
+  const lim = map.half - r;
   s.x = Math.max(-lim, Math.min(lim, s.x));
   s.z = Math.max(-lim, Math.min(lim, s.z));
 }
@@ -91,9 +91,9 @@ export function rayAABB(
 }
 
 /** Distance along a ray to the first map hit (walls, boxes, floor), capped at `max`. */
-export function castMap(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+export function castMap(map: MapDef, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
   let best = max;
-  for (const b of boxes) {
+  for (const b of map.boxes) {
     const t = rayAABB(ox, oy, oz, dx, dy, dz, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1);
     if (t >= 0 && t < best) best = t;
   }
@@ -110,11 +110,11 @@ export function lookDir(yaw: number, pitch: number): [number, number, number] {
 }
 
 /** Grenade physics: a bouncing point. Mutates `g`. */
-export function stepGrenade(g: GrenadeState, dt: number): void {
+export function stepGrenade(g: GrenadeState, dt: number, map: MapDef): void {
   const R = 0.12;
   g.vy -= 18 * dt;
   g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
-  for (const b of boxes) {
+  for (const b of map.boxes) {
     if (g.x > b.x0 - R && g.x < b.x1 + R && g.y > b.y0 - R && g.y < b.y1 + R && g.z > b.z0 - R && g.z < b.z1 + R) {
       const d = [g.x - (b.x0 - R), b.x1 + R - g.x, g.y - (b.y0 - R), b.y1 + R - g.y, g.z - (b.z0 - R), b.z1 + R - g.z] as number[];
       let mi = 0;
@@ -129,7 +129,7 @@ export function stepGrenade(g: GrenadeState, dt: number): void {
     }
   }
   if (g.y < R) { g.y = R; g.vy = g.vy < -1 ? -g.vy * 0.4 : 0; g.vx *= 0.8; g.vz *= 0.8; }
-  const lim = HALF - R;
+  const lim = map.half - R;
   g.x = Math.max(-lim, Math.min(lim, g.x));
   g.z = Math.max(-lim, Math.min(lim, g.z));
 }

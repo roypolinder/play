@@ -1,10 +1,11 @@
 /** Wire protocol. Both sides import these types, so the compiler keeps client and server in sync. */
 import type { Loadout } from './loadout';
+import type { MapId } from './maps';
 import type { TeamId } from './teams';
 import type { WeaponId } from './weapons';
 
 export type Vec3 = [number, number, number];
-/** [seq, forward(-1..1), strafe(-1..1), jump(0|1), yaw, pitch] */
+/** [seq, forward(-1..1, analog), strafe(-1..1, analog), jump(0|1), yaw, pitch] */
 export type CmdTuple = [number, number, number, 0 | 1, number, number];
 /** [id, x, y, z, yaw, pitch, hp(0=dead), weapon, onGround, protected, team, ghost, silenced] */
 export type PlayerSnap = [number, number, number, number, number, number, number, WeaponId, 0 | 1, 0 | 1, TeamId, 0 | 1, 0 | 1];
@@ -13,12 +14,12 @@ export type BoardRow = [number, string, number, number, number, TeamId];
 
 export interface MeState {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; og: 0 | 1;
-  a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1; uav: number; sk: number;
+  a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1; uav: number; sk: number; rtt: number;
 }
 
 // ---- client -> server
 export type ClientMsg =
-  | { t: 'join'; name: string; room: string; loadout?: unknown }
+  | { t: 'join'; name: string; room: string; loadout?: unknown; map?: unknown }
   | { t: 'c'; c: CmdTuple[] }
   | { t: 'f'; yaw: number; pitch: number; ads: 0 | 1; d: number }
   | { t: 'r' }
@@ -30,7 +31,7 @@ export type ClientMsg =
 
 // ---- server -> client
 export type ServerMsg =
-  | { t: 'welcome'; id: number; team: TeamId; room: string; killLimit: number; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
+  | { t: 'welcome'; id: number; team: TeamId; room: string; map: MapId; killLimit: number; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
   | { t: 'respawn'; x: number; y: number; z: number; yaw: number; mh: number; spd: number; loadout: Loadout }
   | { t: 's'; n: number; ack: number; me: MeState; p: PlayerSnap[] }
   | { t: 'board'; s: [number, number]; p: BoardRow[] }
@@ -43,7 +44,7 @@ export type ServerMsg =
   | { t: 'boom'; id: number; x: number; y: number; z: number }
   | { t: 'uav'; team: TeamId; by: number; ms: number }
   | { t: 'over'; team: TeamId; ms: number }
-  | { t: 'newround' }
+  | { t: 'newround'; map: MapId }
   | { t: 'ping'; n: number }
   | { t: 'sys'; m: string }
   | { t: 'chat'; id: number; m: string }

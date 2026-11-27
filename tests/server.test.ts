@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { SPAWNS } from '@shared/map';
+import { MAPS } from '@shared/maps';
+import { lookDir } from '@shared/sim';
+import { DEFAULT_CLASSES } from '@shared/loadout';
 import { stepMove } from '@shared/sim';
 import type { CmdTuple } from '@shared/protocol';
 import { connectBot, sleep, startServer } from './helpers';
@@ -63,11 +65,12 @@ describe('lobby', () => {
 
 describe('gameplay', () => {
   it('matches client prediction to server movement', async () => {
-    const a = (await bot('Alice', 'move'))!;
+    const a = (await bot('Alice', 'move', { map: 'warehouse' }))!;
     await sleep(100);
     const pred = { ...a.me!, og: !!a.me!.og, spd: a.spd };
+    const map = a.map;
     const cmds: CmdTuple[] = [];
-    for (let i = 0; i < 30; i++) { cmds.push([++a.seq, 1, 0, 0, 0.3, 0]); stepMove(pred, { f: 1, s: 0, j: false, yaw: 0.3 }); }
+    for (let i = 0; i < 30; i++) { cmds.push([++a.seq, 1, 0, 0, 0.3, 0]); stepMove(pred, { f: 1, s: 0, j: false, yaw: 0.3 }, map); }
     a.send({ t: 'c', c: cmds.slice(0, 15) }); a.send({ t: 'c', c: cmds.slice(15) });
     await sleep(300);
     expect(a.me!.x).toBeCloseTo(pred.x, 1);
@@ -75,9 +78,10 @@ describe('gameplay', () => {
   });
 
   it('hitscan kills an enemy, with team + kill events', async () => {
-    SPAWNS.length = 0;
-    SPAWNS.push({ x: 0, z: 30, yaw: 0 }, { x: 0, z: 36, yaw: Math.PI }, { x: 10, z: 30, yaw: 0 });
-    const A = (await bot('Alice', 'duel'))!, B = (await bot('Bob', 'duel'))!;
+    const spawns = MAPS.warehouse.spawns;
+    spawns.length = 0;
+    spawns.push({ x: 0, z: 30, yaw: 0 }, { x: 0, z: 36, yaw: Math.PI }, { x: 10, z: 30, yaw: 0 });
+    const A = (await bot('Alice', 'duel', { map: 'warehouse' }))!, B = (await bot('Bob', 'duel'))!;
     await sleep(2300); // spawn protection
     const bp = A.players.find((p) => p[0] === B.id)!;
     const dx = bp[1] - A.me!.x, dy = bp[2] + 1.6 - (A.me!.y + 1.62), dz = bp[3] - A.me!.z;
@@ -89,6 +93,44 @@ describe('gameplay', () => {
     expect(A.has('kill')).toBe(true);
     const board = A.events.filter((e) => e.t === 'board').pop();
     expect(board && board.t === 'board' && board.s[A.team]).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a standing sniper hits exactly where the crosshair points (no hidden offset)', async () => {
+    const spawns = MAPS.warehouse.spawns;
+    spawns.length = 0;
+    spawns.push({ x: 0, z: 30, yaw: 0 }, { x: 0, z: 36, yaw: Math.PI });
+    const sniper = { ...DEFAULT_CLASSES[2] };
+    const A = (await bot('Sniper', 'snipe', { map: 'warehouse', loadout: sniper }))!, B = (await bot('Target', 'snipe'))!;
+    await sleep(2300);
+    const bp = A.players.find((p) => p[0] === B.id)!;
+    const eye = [A.me!.x, A.me!.y + 1.62, A.me!.z];
+    const dx = bp[1] - eye[0]!, dy = bp[2] + 1.6 - eye[1]!, dz = bp[3] - eye[2]!; // aim at the head
+    const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    expect(lookDir(yaw, pitch)[1]).toBeCloseTo(dy / Math.hypot(dx, dy, dz), 3);
+    A.send({ t: 'f', yaw, pitch, ads: 1, d: 100 });
+    await sleep(300);
+    const hit = A.events.find((e) => e.t === 'hit');
+    expect(hit && hit.t === 'hit' && hit.h).toBe(1); // headshot, first shot, no offset
+  });
+
+  it('accepts analog (touch stick) movement', async () => {
+    const a = (await bot('Touch', 'analog', { map: 'warehouse' }))!;
+    await sleep(100);
+    const x0 = a.me!.x, z0 = a.me!.z;
+    const cmds = [] as import('@shared/protocol').CmdTuple[];
+    for (let i = 0; i < 30; i++) cmds.push([++a.seq, 0.5, 0, 0, 0, 0]);
+    a.send({ t: 'c', c: cmds.slice(0, 15) }); a.send({ t: 'c', c: cmds.slice(15) });
+    await sleep(300);
+    const half = Math.hypot(a.me!.x - x0, a.me!.z - z0);
+    const b = (await bot('Touch2', 'analog2', { map: 'warehouse' }))!;
+    await sleep(100);
+    const bx = b.me!.x, bz = b.me!.z;
+    const full = [] as import('@shared/protocol').CmdTuple[];
+    for (let i = 0; i < 30; i++) full.push([++b.seq, 1, 0, 0, 0, 0]);
+    b.send({ t: 'c', c: full.slice(0, 15) }); b.send({ t: 'c', c: full.slice(15) });
+    await sleep(300);
+    expect(half).toBeGreaterThan(0.2);
+    expect(half).toBeLessThan(Math.hypot(b.me!.x - bx, b.me!.z - bz));
   });
 
   it('does not damage teammates', async () => {

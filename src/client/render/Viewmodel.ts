@@ -80,8 +80,8 @@ export class Viewmodel {
     let rx = this.recoil * 0.05, rz = 0;
     let px = 0.17 + bobX, py = -0.2 + bobY - sw * 0.3, pz = -0.34 + this.recoil * 0.05;
     if (this.reloadT >= 0) { const k = Math.sin(this.reloadT * Math.PI); py -= k * 0.22; rx -= k * 0.7; rz += k * 0.35; }
-    px += (0 - px) * this.zoom * 0.95;
-    py += (-0.075 - py) * this.zoom * 0.6;
+    px += (0 - px) * this.zoom;
+    py += (-0.115 - py) * this.zoom;
     this.root.position.set(px, py, pz);
     this.root.rotation.set(rx, 0, rz);
 

@@ -3,6 +3,7 @@ import type { PlayerSnap } from '@shared/protocol';
 import { castMap } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
 import type { Roster } from '../core/Roster';
+import type { Arena } from '../core/Arena';
 import { RemotePlayer } from './RemotePlayer';
 
 /** All other players in the match. */
@@ -10,7 +11,7 @@ export class RemotePlayers {
   readonly byId = new Map<number, RemotePlayer>();
   shadows = true;
 
-  constructor(private readonly scene: THREE.Scene, private readonly roster: Roster) {}
+  constructor(private readonly scene: THREE.Scene, private readonly roster: Roster, private readonly arena: Arena) {}
 
   get(id: number): RemotePlayer | undefined { return this.byId.get(id); }
   [Symbol.iterator](): IterableIterator<RemotePlayer> { return this.byId.values(); }
@@ -59,7 +60,7 @@ export class RemotePlayers {
     const dist = Math.hypot(dx, dy, dz);
     if (dist > 70 || dist < 0.5) return false;
     if ((dx * cam.dir[0] + dy * cam.dir[1] + dz * cam.dir[2]) / dist < 0.9975) return false;
-    return castMap(cam.x, cam.y, cam.z, dx / dist, dy / dist, dz / dist, dist) >= dist - 0.5;
+    return castMap(this.arena.map, cam.x, cam.y, cam.z, dx / dist, dy / dist, dz / dist, dist) >= dist - 0.5;
   }
 
   setShadows(on: boolean): void { this.shadows = on; for (const r of this.byId.values()) r.model.setShadows(on); }

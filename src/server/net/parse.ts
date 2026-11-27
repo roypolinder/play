@@ -14,7 +14,7 @@ export function parseClientMessage(raw: string): ClientMsg | null {
   switch (o.t) {
     case 'join': {
       const room = typeof o.room === 'string' && new RegExp(`^[a-z0-9_-]{1,${MAX_ROOM_NAME}}$`).test(o.room) ? o.room : 'main';
-      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout };
+      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map };
     }
     case 'c': {
       if (!Array.isArray(o.c)) return null;
@@ -23,7 +23,8 @@ export function parseClientMessage(raw: string): ClientMsg | null {
         if (!Array.isArray(x) || x.length < 6) continue;
         const [seq, f, s, j, yaw, pitch] = x as unknown[];
         if (!Number.isInteger(seq) || !isNum(f) || !isNum(s) || !isBit(j) || !isNum(yaw) || !isNum(pitch)) continue;
-        c.push([seq as number, Math.sign(f), Math.sign(s), bit(j), yaw, pitch]);
+        // analog stick input is allowed; magnitude is clamped (and the sim normalises diagonals)
+        c.push([seq as number, Math.round(Math.max(-1, Math.min(1, f)) * 100) / 100, Math.round(Math.max(-1, Math.min(1, s)) * 100) / 100, bit(j), yaw, pitch]);
       }
       return { t: 'c', c };
     }

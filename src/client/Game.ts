@@ -2,8 +2,10 @@
 import { DT } from '@shared/constants';
 import { lookDir } from '@shared/sim';
 import { TEAMS } from '@shared/teams';
+import { DEFAULT_MAP, MAPS, type MapId } from '@shared/maps';
 import { Settings } from './core/Settings';
 import { Roster } from './core/Roster';
+import { Arena } from './core/Arena';
 import { Loop } from './core/Loop';
 import { Sound } from './audio/Sound';
 import { spatial } from './audio/spatial';
@@ -18,6 +20,7 @@ import { World } from './render/World';
 import { Effects } from './render/Effects';
 import { CameraRig } from './render/CameraRig';
 import { Viewmodel } from './render/Viewmodel';
+import { THEMES } from './render/themes';
 import { Minimap } from './render/Minimap';
 import { WeaponSystem } from './systems/WeaponSystem';
 import { registerFeedback } from './systems/Feedback';
@@ -26,6 +29,8 @@ import { KillFeed } from './ui/KillFeed';
 import { Chat } from './ui/Chat';
 import { Scoreboard } from './ui/Scoreboard';
 import { ClassEditor } from './ui/ClassEditor';
+import { MapPicker } from './ui/MapPicker';
+import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
 import { $ } from './ui/dom';
@@ -44,16 +49,19 @@ export class Game {
   private readonly fx = new Effects(this.world.scene);
   private readonly view = new Viewmodel();
   private readonly input = new Input(this.renderer.canvas);
-  private readonly local = new LocalPlayer();
-  private readonly remotes = new RemotePlayers(this.world.scene, this.roster);
-  private readonly grenades = new Grenades(this.world.scene);
+  private readonly arena = new Arena();
+  private readonly local = new LocalPlayer(this.arena);
+  private readonly remotes = new RemotePlayers(this.world.scene, this.roster, this.arena);
+  private readonly grenades = new Grenades(this.world.scene, this.arena);
   private readonly minimap = new Minimap($<HTMLCanvasElement>('minimap'));
-  private readonly weapons = new WeaponSystem(this.local, this.net, this.input, this.view, this.fx, this.sound, this.clock);
+  private readonly weapons = new WeaponSystem(this.local, this.net, this.input, this.view, this.fx, this.sound, this.clock, this.arena);
   private readonly hud = new Hud();
   private readonly killfeed = new KillFeed(this.net, this.roster);
   private readonly chat = new Chat(this.net, this.roster, this.input);
   private readonly scoreboard = new Scoreboard(this.net, this.roster);
   private readonly classes = new ClassEditor($('p-class'));
+  private readonly mapPicker = new MapPicker();
+  private touch: TouchControls | null = null;
   private readonly screens: Screens;
   private readonly loop = new Loop(DT, { fixed: () => this.fixed(), frame: (dt) => this.frame(dt) });
 
@@ -65,6 +73,10 @@ export class Game {
   private lastError = '';
   private fps = 0; private fpsFrames = 0; private fpsAt = performance.now();
   private cmdBatch: ReturnType<LocalPlayer['stepFixed']>['cmd'][] = [];
+  private lastFlush = 0;
+  private mapLoaded = false;
+  private lastSnapAt = 0;
+  private ping = 0;
 
   constructor() {
     const s = this.settings;
@@ -72,23 +84,31 @@ export class Game {
     this.screens = new Screens(this.classes, {
       onJoin: (name, room) => this.join(name, room),
       onResume: () => this.input.requestLock(),
-      onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); },
+      onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.previewChosenMap(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
     bindSettingsPanel(s);
 
     this.applySettings();
+    if (this.input.touchMode) {
+      document.body.classList.add('touch');
+      this.touch = new TouchControls(this.input, { menu: () => this.input.exitLock(), chat: () => this.input.events.emit('chat', undefined) });
+      if (s.firstRun) { s.set('scale', 70); s.set('shadows', false); }
+    }
     if (this.renderer.software) {
       this.screens.showGpuWarning(true);
       if (s.firstRun) { s.set('scale', 60); s.set('shadows', false); }
     }
+    // map: preview the chosen map behind the menu
+    this.loadMap(this.mapPicker.value === 'rotate' ? DEFAULT_MAP : this.mapPicker.value);
+    this.mapPicker.onChange((c) => { if (!this.net.connected && c !== 'rotate') this.loadMap(c); });
     s.changes.on('scale', () => this.applySettings());
     s.changes.on('shadows', () => this.applySettings());
     s.changes.on('vol', (v) => this.sound.setVolume(v / 100));
     window.addEventListener('resize', () => this.applySettings());
 
     this.input.events.on('lock', (locked) => {
-      if (locked) this.screens.close();
-      else this.screens.open(this.net.connected);
+      if (locked) this.screens.close(); else this.screens.open(this.net.connected);
+      this.touch?.show(locked);
     });
     this.input.events.on('reload', () => this.weapons.reload());
     this.input.events.on('slot', (i) => this.weapons.switchSlot(i));
@@ -123,8 +143,12 @@ export class Game {
     this.lastError = '';
     this.screens.error('Connecting…', false);
     this.sound.init();
+    if (this.input.touchMode) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+      void (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')?.catch(() => {});
+    }
     this.input.requestLock();
-    this.net.open({ t: 'join', name, room: cleanRoom(rawRoom), loadout: this.classes.active });
+    this.net.open({ t: 'join', name, room: cleanRoom(rawRoom), loadout: this.classes.active, map: this.mapPicker.value });
   }
 
   private endSession(): void {
@@ -147,6 +171,7 @@ export class Game {
       this.endSession();
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
       for (const p of m.players) this.roster.players.set(p.id, p);
+      this.loadMap(m.map);
       this.screens.setLimit(m.killLimit);
       this.screens.error('');
       history.replaceState(null, '', `?room=${m.room}`);
@@ -167,6 +192,8 @@ export class Game {
       this.local.reconcile(m.me, m.ack);
       this.weapons.onServerState(m.me);
       this.uavUntil = now + m.me.uav;
+      this.ping = m.me.rtt;
+      this.lastSnapAt = now;
     });
     net.on('board', () => this.remotes.prune());
     net.on('dead', (m) => {
@@ -174,6 +201,7 @@ export class Game {
       this.deathAt = performance.now();
       this.respawnMs = m.ms;
       this.input.clearHeld();
+      this.touch?.syncAds();
       this.hud.banner(`${m.by ? `Killed by ${esc(this.roster.nameOf(m.by))}` : 'You died'}<small>Respawning…</small>`);
     });
     net.on('over', (m) => {
@@ -182,13 +210,17 @@ export class Game {
       this.hud.banner(`<span style="color:${TEAMS[m.team].css}">${TEAMS[m.team].name} WIN!</span><small>Next round starting…</small>`);
       this.scoreboard.pin(true);
     });
-    net.on('newround', () => { this.roundOver = false; this.hud.banner(''); this.scoreboard.pin(false); this.grenades.clear(); });
+    net.on('newround', (m) => {
+      this.roundOver = false; this.hud.banner(''); this.scoreboard.pin(false); this.grenades.clear();
+      if (m.map !== this.arena.map.id) { this.loadMap(m.map); this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500); }
+    });
     net.on('err', (m) => { this.lastError = m.m; });
     net.on('ping', (m) => net.send({ t: 'pong', n: m.n }));
     net.onClose((wasOpen) => {
       this.endSession();
       this.input.exitLock();
       this.screens.open(false, this.lastError || (wasOpen ? 'Disconnected from server.' : 'Could not connect to the server.'));
+      this.previewChosenMap();
     });
   }
 
@@ -200,6 +232,19 @@ export class Game {
     this.sound.setVolume(d.vol / 100);
     this.camera.setAspect(this.renderer.aspect);
     this.view.setAspect(this.renderer.aspect);
+  }
+
+  /** Swap the arena (geometry, theme, minimap). Used on join, on map rotation and for the menu preview. */
+  private loadMap(id: MapId): void {
+    if (this.arena.map.id === id && this.mapLoaded) return;
+    this.mapLoaded = true;
+    this.arena.map = MAPS[id];
+    this.world.load(MAPS[id], THEMES[id]);
+    this.minimap.setMap(MAPS[id]);
+  }
+
+  private previewChosenMap(): void {
+    this.loadMap(this.mapPicker.value === 'rotate' ? DEFAULT_MAP : this.mapPicker.value);
   }
 
   // ------------------------------------------------------------ simulation
@@ -218,7 +263,12 @@ export class Game {
 
     const connected = this.net.connected;
     const local = this.local;
-    if (this.cmdBatch.length) { this.net.send({ t: 'c', c: this.cmdBatch }); this.cmdBatch = []; }
+    // Send input at ~30 Hz (2 commands per packet). Fewer, fuller packets are far kinder to WiFi than one per frame.
+    if (this.cmdBatch.length && (now - this.lastFlush >= 33 || this.cmdBatch.length >= 4)) {
+      this.net.send({ t: 'c', c: this.cmdBatch });
+      this.cmdBatch = [];
+      this.lastFlush = now;
+    }
 
     if (connected) {
       const [dx, dy] = this.input.consumeLook();
@@ -248,16 +298,20 @@ export class Game {
     if (connected) {
       let roll = 0, ey = local.move.y;
       if (!local.alive) { const k = Math.min(1, (now - this.deathAt) / 600); ey -= k * 1.2; roll = k * 0.6; }
-      this.camera.firstPerson(local.move.x, ey, local.move.z, local.yaw, local.pitch, roll, dt);
+      local.smooth(dt);
+      this.camera.firstPerson(local.move.x + local.visual.x, ey + local.visual.y, local.move.z + local.visual.z, local.yaw, local.pitch, roll, dt);
       this.camera.setFov(this.settings.data.fov / (1 + (w.zoom - 1) * this.weapons.zoom));
-    } else this.camera.orbitMenu(dt);
+    } else this.camera.orbitMenu(dt, this.arena.map.half);
     this.world.sky.position.copy(this.camera.camera.position);
 
     // HUD
     const scoped = connected && w.scope && this.weapons.zoom > 0.85;
     if (connected) {
-      this.hud.update(local, this.roster, { reloading: this.weapons.reloading, stats: `${this.fps} fps · ${this.clock.delay | 0} ms buf` });
-      this.hud.setAim(this.weapons.zoom, scoped);
+      this.hud.update(local, this.roster, { reloading: this.weapons.reloading, stats: `${this.fps} fps · ${this.ping} ms · buf ${this.clock.delay | 0}` });
+      const z = this.weapons.zoom;
+      this.hud.setAim(z < 0.5 ? 'hip' : scoped ? 'scope' : local.slot === 0 && local.loadout.att.includes('reddot') ? 'dot' : 'iron');
+      const gap = now - this.lastSnapAt;
+      this.hud.netWarning(gap > 600 ? 'CONNECTION LOST…' : gap > 250 || this.clock.jitter > 70 ? `UNSTABLE CONNECTION (${Math.round(this.clock.jitter)} ms jitter)` : '');
       const uav = now < this.uavUntil;
       this.hud.setUav(uav);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
