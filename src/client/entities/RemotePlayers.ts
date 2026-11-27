@@ -1,0 +1,68 @@
+import * as THREE from 'three';
+import type { PlayerSnap } from '@shared/protocol';
+import { castMap } from '@shared/sim';
+import type { TeamId } from '@shared/teams';
+import type { Roster } from '../core/Roster';
+import { RemotePlayer } from './RemotePlayer';
+
+/** All other players in the match. */
+export class RemotePlayers {
+  readonly byId = new Map<number, RemotePlayer>();
+  shadows = true;
+
+  constructor(private readonly scene: THREE.Scene, private readonly roster: Roster) {}
+
+  get(id: number): RemotePlayer | undefined { return this.byId.get(id); }
+  [Symbol.iterator](): IterableIterator<RemotePlayer> { return this.byId.values(); }
+
+  applySnapshot(list: PlayerSnap[], serverTime: number, myId: number): void {
+    for (const [id, x, y, z, yaw, pitch, hp, wid, , , team, ghost, sil] of list) {
+      if (id === myId) continue;
+      let r = this.byId.get(id);
+      if (!r) {
+        r = new RemotePlayer(id, this.roster.nameOf(id), team as TeamId, this.shadows);
+        r.tag.setThroughWalls(team === this.roster.myTeam);
+        this.scene.add(r.model.root);
+        this.byId.set(id, r);
+      }
+      r.alive = hp > 0;
+      r.hp = hp;
+      r.ghost = ghost === 1;
+      r.silenced = sil === 1;
+      r.weapon = wid;
+      r.model.setWeapon(wid);
+      if (!r.alive) r.hold(serverTime);
+      else r.push({ t: serverTime, x, y, z, yaw, pitch });
+    }
+  }
+
+  /** Drop players who left the match. */
+  prune(): void {
+    for (const [id, r] of this.byId) {
+      if (!this.roster.players.has(id)) { r.dispose(this.scene); this.byId.delete(id); }
+    }
+  }
+
+  update(dt: number, renderT: number, cam: { x: number; y: number; z: number; dir: [number, number, number] }, onStep: (x: number, z: number, dist: number) => void): void {
+    for (const r of this.byId.values()) {
+      r.name = this.roster.nameOf(r.id);
+      r.update(dt, renderT, onStep, cam.x, cam.z);
+      const friendly = r.team === this.roster.myTeam;
+      r.tag.sprite.visible = r.alive && (friendly ? true : this.isAimedAt(r, cam));
+      if (r.tag.sprite.visible) r.tag.draw(r.name, r.hp);
+    }
+  }
+
+  /** Enemy names only appear while you look straight at them (and can see them). */
+  private isAimedAt(r: RemotePlayer, cam: { x: number; y: number; z: number; dir: [number, number, number] }): boolean {
+    const dx = r.x - cam.x, dy = r.y + 1.7 - cam.y, dz = r.z - cam.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > 70 || dist < 0.5) return false;
+    if ((dx * cam.dir[0] + dy * cam.dir[1] + dz * cam.dir[2]) / dist < 0.9975) return false;
+    return castMap(cam.x, cam.y, cam.z, dx / dist, dy / dist, dz / dist, dist) >= dist - 0.5;
+  }
+
+  setShadows(on: boolean): void { this.shadows = on; for (const r of this.byId.values()) r.model.setShadows(on); }
+
+  clear(): void { for (const r of this.byId.values()) r.dispose(this.scene); this.byId.clear(); }
+}

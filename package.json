@@ -1,16 +1,33 @@
 {
   "name": "callofjemoeder",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Multiplayer browser FPS",
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "node server/index.js",
-    "dev": "npm run build && PORT=3000 node server/index.js",
-    "test": "node scripts/test-bots.mjs"
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run typecheck && npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "build:server": "node scripts/build-server.mjs",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
-  "engines": { "node": ">=20" },
-  "dependencies": { "ws": "^8.18.0" },
-  "devDependencies": { "esbuild": "^0.25.0", "three": "^0.170.0" }
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
 }

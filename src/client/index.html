@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call of Jemoeder</title>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="dmgdir"></div>
+  <div id="scope"></div>
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmarker"></div>
+  <div id="minimapbox"><canvas id="minimap" width="300" height="300"></canvas><div id="uavtag" class="hidden">UAV ONLINE</div></div>
+  <div id="stats">0 fps · 0 ms</div>
+  <div id="killfeed"></div>
+  <div id="teamscore"><span id="ts0">0</span><b id="tl">30</b><span id="ts1">0</span></div>
+  <div id="banner"></div>
+  <div id="notice"></div>
+  <div id="chatlog"></div>
+  <input id="chatinput" maxlength="100" autocomplete="off" class="hidden" placeholder="Say something… (Enter to send)">
+  <div id="bl">
+    <div id="hpnum">100</div>
+    <div id="hpbar"><b></b></div>
+    <div id="perkline"></div>
+  </div>
+  <div id="br">
+    <div id="wname"></div>
+    <div id="ammo"><span id="ammocur">30</span><small id="ammomax"> / 120</small></div>
+    <div id="weapons"></div>
+    <div id="gren"></div>
+  </div>
+  <div id="scoreboard" class="hidden"><div id="sbteams"></div></div>
+</div>
+
+<div id="screens">
+  <div id="main">
+    <div class="side">
+      <div class="brand">CALL OF <span>JEMOEDER</span><small id="brandsub">ARENA WARFARE</small></div>
+      <nav>
+        <button id="nav-resume" class="navbtn hidden">RESUME</button>
+        <button id="nav-play" class="navbtn on">PLAY</button>
+        <button id="nav-class" class="navbtn">CREATE A CLASS</button>
+        <button id="nav-settings" class="navbtn">SETTINGS</button>
+        <button id="nav-leave" class="navbtn hidden">LEAVE GAME</button>
+      </nav>
+      <p class="keys"><b>WASD</b> move · <b>Space</b> jump · <b>LMB</b> fire · <b>RMB</b> aim · <b>R</b> reload · <b>1/2</b> or wheel switch · <b>G</b> grenade · <b>Tab</b> scores · <b>Enter</b> chat</p>
+    </div>
+
+    <section id="p-play" class="panel">
+      <h2>TEAM DEATHMATCH</h2>
+      <p class="mode">First team to <b id="limit">30</b> kills wins. Three-kill streak calls in a UAV.</p>
+      <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
+      <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <label>Room code <input id="room" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <button id="play" class="primary">JOIN MATCH</button>
+        <button id="private">Private room</button>
+        <button id="copy">Copy invite link</button>
+      </div>
+      <div id="err"></div>
+      <div class="cls-sum"><span class="lbl">ACTIVE CLASS</span><div id="clssum"></div></div>
+    </section>
+
+    <section id="p-class" class="panel wide hidden"></section>
+
+    <section id="p-settings" class="panel hidden">
+      <h2>SETTINGS</h2>
+      <label>Mouse sensitivity <input id="sens" type="range" min="1" max="20" step="0.5"></label>
+      <label>Field of view <input id="fov" type="range" min="70" max="110" step="1"></label>
+      <label>Render scale <input id="scale" type="range" min="40" max="100" step="5"></label>
+      <label>Volume <input id="vol" type="range" min="0" max="100" step="1"></label>
+      <label class="chk"><input id="shadows" type="checkbox"> Shadows (turn off if laggy)</label>
+    </section>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

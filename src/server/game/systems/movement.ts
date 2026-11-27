@@ -1,0 +1,22 @@
+import type { CmdTuple } from '@shared/protocol';
+import { stepMove } from '@shared/sim';
+import { clamp } from '@shared/math';
+import type { Player } from '../Player';
+
+const CMD_RATE = 62; // commands/second a client may send (60 Hz + slack)
+const BUCKET = 30;
+
+/** Re-simulate client input commands authoritatively. Over-rate commands are dropped (anti speed-hack). */
+export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
+  p.tokens = Math.min(BUCKET, p.tokens + ((now - p.lastRefill) / 1000) * CMD_RATE);
+  p.lastRefill = now;
+  for (const [seq, f, s, j, yaw, pitch] of cmds) {
+    if (seq <= p.lastSeq) continue;
+    p.lastSeq = seq;
+    if (p.tokens < 1 || !p.alive) continue;
+    p.tokens--;
+    stepMove(p, { f, s, j: j === 1, yaw });
+    p.yaw = yaw;
+    p.pitch = clamp(pitch, -1.55, 1.55);
+  }
+}

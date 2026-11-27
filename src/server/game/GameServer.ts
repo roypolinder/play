@@ -1,0 +1,99 @@
+/** Owns rooms; routes validated client messages to the game systems; drives the tick loop. */
+import type { ClientMsg } from '@shared/protocol';
+import { SNAPSHOT_MS } from '@shared/constants';
+import { sanitizeLoadout } from '@shared/loadout';
+import type { Config } from '../config';
+import type { Session } from '../net/session';
+import { Player } from './Player';
+import { RoomManager } from './RoomManager';
+import { applyCommands } from './systems/movement';
+import { shoot, startReload, switchSlot } from './systems/combat';
+import { simulateGrenades, throwGrenade } from './systems/grenades';
+import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
+import { sendSnapshots } from './systems/snapshot';
+
+function cleanName(s: string): string {
+  const out = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
+  return out || 'Player';
+}
+
+export class GameServer {
+  readonly rooms: RoomManager;
+  private timers: NodeJS.Timeout[] = [];
+
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit'>) {
+    this.rooms = new RoomManager(cfg.maxRooms);
+  }
+
+  start(): void {
+    this.timers.push(setInterval(() => this.tick(Date.now()), SNAPSHOT_MS));
+    this.timers.push(setInterval(() => {
+      for (const room of this.rooms.rooms.values()) room.broadcast(boardMsg(room));
+    }, 5000));
+  }
+
+  stop(): void { for (const t of this.timers) clearInterval(t); this.timers = []; }
+
+  tick(now: number): void {
+    for (const room of this.rooms.rooms.values()) {
+      tickMatch(room, now, this.cfg.scoreLimit);
+      simulateGrenades(room, now);
+      sendSnapshots(room, now);
+    }
+  }
+
+  onMessage(session: Session, msg: ClientMsg): void {
+    const now = Date.now();
+    const p = session.player;
+    if (!p) {
+      if (msg.t === 'join') this.join(session, msg);
+      return;
+    }
+    switch (msg.t) {
+      case 'c': applyCommands(p, msg.c, now); break;
+      case 'f': shoot(p.room, p, msg, now); break;
+      case 'g': throwGrenade(p.room, p, msg.yaw, msg.pitch, now); break;
+      case 'r': if (p.alive) startReload(p, now); break;
+      case 'w': switchSlot(p, msg.i, now); break;
+      case 'loadout': p.pending = sanitizeLoadout(msg.l); break; // applies on next spawn
+      case 'pong':
+        if (msg.n === p.pingN && p.pingSent) { p.rtt = p.rtt * 0.7 + (now - p.pingSent) * 0.3; p.pingSent = 0; }
+        break;
+      case 'chat': {
+        if (now - p.lastChat < 800) break;
+        p.lastChat = now;
+        // eslint-disable-next-line no-control-regex
+        const m = msg.m.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100);
+        if (m) p.room.broadcast({ t: 'chat', id: p.id, m });
+        break;
+      }
+      case 'join': break; // already joined
+    }
+  }
+
+  private join(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): void {
+    const room = this.rooms.getOrCreate(msg.room);
+    if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }
+    if (room.players.size >= this.cfg.maxPerRoom) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
+    const p = new Player(room.nextId++, session, room, cleanName(msg.name), pickTeam(room), sanitizeLoadout(msg.loadout));
+    session.player = p;
+    room.players.set(p.id, p);
+    p.send({
+      t: 'welcome', id: p.id, team: p.team, room: room.name, killLimit: this.cfg.scoreLimit, loadout: p.loadout,
+      players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
+    });
+    spawnPlayer(room, p);
+    room.broadcast(boardMsg(room));
+    room.broadcast({ t: 'sys', m: `${p.name} joined` });
+  }
+
+  onDisconnect(session: Session): void {
+    const p = session.player;
+    if (!p) return;
+    const room = p.room;
+    room.players.delete(p.id);
+    if (room.players.size === 0) { this.rooms.removeIfEmpty(room); return; }
+    room.broadcast(boardMsg(room));
+    room.broadcast({ t: 'sys', m: `${p.name} left` });
+  }
+}

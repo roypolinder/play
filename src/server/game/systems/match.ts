@@ -1,0 +1,99 @@
+/** Team assignment, spawning, kills/score, UAV streak, round lifecycle. */
+import type { BoardRow, ServerMsg } from '@shared/protocol';
+import { RESPAWN_MS, SPAWN_PROTECT_MS } from '@shared/constants';
+import { LETHALS, UAV } from '@shared/equipment';
+import { effectiveStats, maxHpFor, speedMult } from '@shared/loadout';
+import { SPAWNS } from '@shared/map';
+import { r2, r4 } from '@shared/math';
+import type { TeamId } from '@shared/teams';
+import type { WeaponId } from '@shared/weapons';
+import type { Player } from '../Player';
+import type { Room } from '../Room';
+
+export function pickTeam(room: Room): TeamId {
+  const counts = [0, 0];
+  for (const q of room.players.values()) counts[q.team] = (counts[q.team] ?? 0) + 1;
+  if (counts[0] === counts[1]) return Math.random() < 0.5 ? 0 : 1;
+  return (counts[0] as number) < (counts[1] as number) ? 0 : 1;
+}
+
+function applyLoadout(p: Player): void {
+  if (p.pending) { p.loadout = p.pending; p.pending = null; }
+  const l = p.loadout;
+  p.stats = [effectiveStats(l.primary, l.att, l.perks), effectiveStats(l.secondary, [], l.perks)];
+  p.maxHp = maxHpFor(l.perks);
+  p.slot = 0;
+  p.mag = [p.stats[0].mag, p.stats[1].mag];
+  p.res = [p.stats[0].reserve, p.stats[1].reserve];
+  p.grenades = LETHALS[l.lethal].count;
+  p.spd = speedMult(p.stats[0], l.perks);
+}
+
+export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
+  applyLoadout(p);
+  const enemies = [...room.players.values()].filter((q) => q.team !== p.team && q.alive);
+  const best = SPAWNS.map((s) => {
+    let d = Infinity;
+    for (const q of enemies) d = Math.min(d, Math.hypot(q.x - s.x, q.z - s.z));
+    return { s, d: d + Math.random() * 6 };
+  }).sort((a, b) => b.d - a.d)[0]!.s;
+  Object.assign(p, { x: best.x, y: 0, z: best.z, vx: 0, vy: 0, vz: 0, og: true, yaw: best.yaw, pitch: 0 });
+  p.hp = p.maxHp;
+  p.alive = true;
+  p.respawnAt = 0;
+  p.reloading = false; p.reloadEnd = 0;
+  p.nextFire = now + 300; p.nextGren = now + 500;
+  p.bloom = 0; p.lastShot = 0;
+  p.protectUntil = now + SPAWN_PROTECT_MS;
+  p.hist = [];
+  p.send({ t: 'respawn', x: r4(p.x), y: 0, z: r4(p.z), yaw: r2(p.yaw), mh: p.maxHp, spd: r4(p.spd), loadout: p.loadout });
+}
+
+export function boardMsg(room: Room): Extract<ServerMsg, { t: 'board' }> {
+  const rows: BoardRow[] = [...room.players.values()].map((p) => [p.id, p.name, p.kills, p.deaths, Math.round(p.rtt), p.team]);
+  return { t: 'board', s: room.score, p: rows };
+}
+
+/** `killer` is null for suicides (e.g. own grenade). */
+export function killPlayer(room: Room, killer: Player | null, victim: Player, head: boolean, weapon: WeaponId | 'frag'): void {
+  const now = Date.now();
+  victim.alive = false;
+  victim.hp = 0;
+  victim.deaths++;
+  victim.streak = 0;
+  victim.respawnAt = now + RESPAWN_MS;
+  if (killer && killer !== victim) {
+    killer.kills++;
+    killer.streak++;
+    room.score[killer.team]++;
+    if (killer.streak === UAV.streak) {
+      room.uavUntil[killer.team] = now + UAV.ms;
+      room.broadcast({ t: 'uav', team: killer.team, by: killer.id, ms: UAV.ms });
+    }
+  }
+  room.broadcast({ t: 'kill', k: killer ? killer.id : 0, v: victim.id, w: weapon, h: head ? 1 : 0 });
+  victim.send({ t: 'dead', by: killer ? killer.id : 0, ms: RESPAWN_MS });
+  room.broadcast(boardMsg(room));
+}
+
+/** Respawns and round lifecycle; called every server tick. */
+export function tickMatch(room: Room, now: number, scoreLimit: number): void {
+  if (room.state === 'play') {
+    const win = room.score.findIndex((s) => s >= scoreLimit);
+    if (win >= 0) {
+      room.state = 'over';
+      room.nextRoundAt = now + 8000;
+      room.broadcast({ t: 'over', team: win as TeamId, ms: 8000 });
+    }
+  } else if (now >= room.nextRoundAt) {
+    room.state = 'play';
+    room.resetRound();
+    for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; spawnPlayer(room, p, now); }
+    room.broadcast({ t: 'newround' });
+    room.broadcast(boardMsg(room));
+    return;
+  }
+  for (const p of room.players.values()) {
+    if (!p.alive && room.state === 'play' && p.respawnAt && now >= p.respawnAt) spawnPlayer(room, p, now);
+  }
+}

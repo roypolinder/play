@@ -1,0 +1,55 @@
+import type { ServerMsg } from '@shared/protocol';
+import type { MoveState } from '@shared/sim';
+import { MAX_HP } from '@shared/constants';
+import type { Loadout } from '@shared/loadout';
+import type { TeamId } from '@shared/teams';
+import type { WeaponDef } from '@shared/weapons';
+import type { Session } from '../net/session';
+import type { Room } from './Room';
+
+export interface HistEntry { t: number; x: number; y: number; z: number }
+
+export class Player implements MoveState {
+  // movement (authoritative)
+  x = 0; y = 0; z = 0; vx = 0; vy = 0; vz = 0; og = true; spd = 1;
+  yaw = 0; pitch = 0;
+
+  // life
+  hp = MAX_HP; maxHp = MAX_HP; alive = false;
+  kills = 0; deaths = 0; streak = 0;
+  respawnAt = 0; protectUntil = 0;
+
+  // equipment
+  loadout: Loadout;
+  pending: Loadout | null = null;
+  stats: [WeaponDef, WeaponDef] = [null as unknown as WeaponDef, null as unknown as WeaponDef];
+  slot: 0 | 1 = 0;
+  mag: [number, number] = [0, 0];
+  res: [number, number] = [0, 0];
+  grenades = 0;
+  reloading = false; reloadEnd = 0;
+  nextFire = 0; nextGren = 0;
+  bloom = 0; lastShot = 0;
+
+  // network bookkeeping
+  lastSeq = 0;
+  tokens = 30; lastRefill = Date.now();
+  rtt = 100; pingN = 0; pingSent = 0; lastPing = 0; lastChat = 0;
+  /** Position history for lag compensation. */
+  hist: HistEntry[] = [];
+
+  constructor(
+    readonly id: number,
+    readonly session: Session,
+    readonly room: Room,
+    readonly name: string,
+    readonly team: TeamId,
+    loadout: Loadout,
+  ) {
+    this.loadout = loadout;
+  }
+
+  get weapon(): WeaponDef { return this.stats[this.slot]; }
+
+  send(msg: ServerMsg | string): void { this.session.send(msg); }
+}

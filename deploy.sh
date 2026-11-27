@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy / update Call of Jemoeder on the VPS.
-#   git clone <repo> && cd callofjemoeder && ./deploy.sh
+#   git clone https://github.com/roypolinder/play.git && cd play && ./deploy.sh
 #   (later)  git pull && ./deploy.sh
 #
 # What it does: builds the game, installs it root-owned in /opt/callofjemoeder,
@@ -51,15 +51,17 @@ fi
 say "Installing dependencies and building"
 cd "$SRC"
 npm ci
-npm run build
-node scripts/test-bots.mjs || die "Tests failed, not deploying."
+npm run build            # typecheck + client bundle + single-file server bundle
+if [ -z "${SKIP_TESTS:-}" ]; then
+  say "Running tests (set SKIP_TESTS=1 to skip)"
+  npm test || die "Tests failed, not deploying."
+fi
 
-# --- install files (root-owned, read-only for the service user)
+# --- install files (root-owned, read-only for the service user). The server is one bundled file: no node_modules needed.
 say "Installing to $APP_DIR"
 $SUDO mkdir -p "$APP_DIR"
-$SUDO rm -rf "$APP_DIR/server" "$APP_DIR/shared" "$APP_DIR/dist" "$APP_DIR/node_modules"
-$SUDO cp -r "$SRC/server" "$SRC/shared" "$SRC/dist" "$SRC/package.json" "$SRC/package-lock.json" "$APP_DIR/"
-(cd "$APP_DIR" && $SUDO npm ci --omit=dev --ignore-scripts)
+$SUDO rm -rf "$APP_DIR/dist" "$APP_DIR/server" "$APP_DIR/shared" "$APP_DIR/node_modules" "$APP_DIR/package.json" "$APP_DIR/package-lock.json"
+$SUDO cp -r "$SRC/dist" "$APP_DIR/dist"
 $SUDO chown -R root:root "$APP_DIR"
 $SUDO chmod -R go-w,a+rX "$APP_DIR"
 
@@ -80,7 +82,7 @@ ALLOWED_ORIGINS=https://$DOMAIN
 MAX_PER_ROOM=8
 MAX_ROOMS=20
 MAX_PER_IP=4
-KILL_LIMIT=20
+KILL_LIMIT=30
 ENV
   $SUDO chmod 644 "$ENV_FILE"
 fi
@@ -98,7 +100,7 @@ Type=simple
 User=$SVC_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$ENV_FILE
-ExecStart=$NODE_BIN server/index.js
+ExecStart=$NODE_BIN dist/server/index.js
 Restart=always
 RestartSec=2
 NoNewPrivileges=true

@@ -1,0 +1,90 @@
+import type { CmdTuple, MeState, ServerMsgOf } from '@shared/protocol';
+import { MAX_HP } from '@shared/constants';
+import { clamp } from '@shared/math';
+import { effectiveStats, sanitizeLoadout, speedMult, DEFAULT_CLASSES, type Loadout } from '@shared/loadout';
+import { newMoveState, stepMove, type MoveCmd } from '@shared/sim';
+import type { WeaponDef } from '@shared/weapons';
+
+interface PendingCmd extends MoveCmd { seq: number }
+
+/** The local player: client-side prediction + server reconciliation, plus equipment state. */
+export class LocalPlayer {
+  readonly move = newMoveState();
+  yaw = 0;
+  pitch = 0;
+  alive = false;
+  hp = MAX_HP;
+  maxHp = MAX_HP;
+  loadout: Loadout = sanitizeLoadout(DEFAULT_CLASSES[0]);
+  stats: [WeaponDef, WeaponDef] = [effectiveStats('raider', [], []), effectiveStats('p45', [], [])];
+  slot: 0 | 1 = 0;
+  mag: [number, number] = [0, 0];
+  res: [number, number] = [0, 0];
+  grenades = 0;
+  /** Pitch recoil that automatically recovers. */
+  kickDebt = 0;
+
+  private seq = 0;
+  private pending: PendingCmd[] = [];
+
+  get weapon(): WeaponDef { return this.stats[this.slot]; }
+  get speed(): number { return Math.hypot(this.move.vx, this.move.vz); }
+
+  applyRespawn(m: ServerMsgOf<'respawn'>): void {
+    Object.assign(this.move, newMoveState(m.x, m.y, m.z));
+    this.move.og = true;
+    this.move.spd = m.spd;
+    this.yaw = m.yaw;
+    this.pitch = 0;
+    this.kickDebt = 0;
+    this.pending = [];
+    this.alive = true;
+    this.maxHp = m.mh;
+    this.hp = m.mh;
+    this.loadout = m.loadout;
+    this.stats = [effectiveStats(m.loadout.primary, m.loadout.att, m.loadout.perks), effectiveStats(m.loadout.secondary, [], m.loadout.perks)];
+    this.slot = 0;
+    this.mag = [this.stats[0].mag, this.stats[1].mag];
+    this.res = [this.stats[0].reserve, this.stats[1].reserve];
+    this.grenades = m.loadout.lethal === 'frag' ? 2 : 0;
+  }
+
+  look(dx: number, dy: number, sensitivity: number, zoomFactor: number): void {
+    const s = sensitivity * 0.00033 * zoomFactor;
+    this.yaw -= dx * s;
+    this.pitch = clamp(this.pitch - dy * s, -1.5, 1.5);
+  }
+
+  /** Per-frame recoil recovery. */
+  recoverKick(dt: number): void {
+    const r = this.kickDebt * Math.min(1, dt * 3.5);
+    this.pitch -= r;
+    this.kickDebt -= r;
+  }
+
+  setSlot(slot: 0 | 1): void {
+    this.slot = slot;
+    this.move.spd = speedMult(this.weapon, this.loadout.perks);
+  }
+
+  /** One fixed 60 Hz step of prediction. Returns the command to send to the server. */
+  stepFixed(f: number, s: number, j: boolean): { cmd: CmdTuple; jumped: boolean } {
+    const wasGround = this.move.og;
+    const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw };
+    stepMove(this.move, cmd);
+    this.pending.push({ ...cmd });
+    if (this.pending.length > 180) this.pending.splice(0, this.pending.length - 180);
+    return {
+      cmd: [cmd.seq, f, s, j ? 1 : 0, Math.round(this.yaw * 1e4) / 1e4, Math.round(this.pitch * 1e4) / 1e4],
+      jumped: j && wasGround && !this.move.og,
+    };
+  }
+
+  /** Snap to the server's authoritative state, then replay commands it hasn't processed yet. */
+  reconcile(me: MeState, ack: number): void {
+    this.pending = this.pending.filter((c) => c.seq > ack);
+    if (!this.alive) return;
+    Object.assign(this.move, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og });
+    for (const c of this.pending) stepMove(this.move, c);
+  }
+}

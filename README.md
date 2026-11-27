@@ -1,35 +1,45 @@
 # Call of Jemoeder
 
-Multiplayer arena FPS that runs in the browser (Three.js client, Node.js authoritative server over WebSockets).
-All models, textures and sounds are generated in code, so there are no asset files.
+Multiplayer arena FPS in the browser: Team Deathmatch, create-a-class, 9 weapons with attachments,
+perks, frag grenades and a UAV killstreak. TypeScript, Three.js client, authoritative Node.js server over WebSockets.
+All models, textures and sounds are generated in code: no asset files.
 
-- Free-for-all deathmatch, first to 20 kills, 8 players per room
-- 3 weapons: rifle, shotgun, sniper (right mouse button = zoom)
-- Rooms: share `https://play.polinderit.nl/?room=anything` with your friend
-
-## Run locally
+## Develop
 ```bash
 npm install
-npm run dev        # http://localhost:3000  (open it in two tabs to test)
-npm test           # server integration tests (bots, security checks)
+npm run dev        # http://localhost:5173 (Vite hot reload + auto-restarting server). Open two tabs to test.
+npm test           # unit + integration tests (real WebSocket bots)
+npm run typecheck
+npm run build      # -> dist/client (static) + dist/server/index.js (single-file server)
 ```
 
-## Deploy on the VPS
+## Deploy (VPS with Caddy + systemd)
 ```bash
 git clone https://github.com/roypolinder/play.git && cd play
-./deploy.sh        # re-run after every `git pull`
+./deploy.sh        # re-run after every `git pull`; SKIP_TESTS=1 to skip the test run
 ```
-The script writes `/etc/caddy/callofjemoeder.caddy` (from `Caddyfile.snippet`) and imports it from your
-Caddyfile, the same layout as the learning-platform. Make sure a DNS **A record** for
-`play.polinderit.nl` points at the VPS.
+Builds, installs `dist/` root-owned in `/opt/callofjemoeder`, runs it as an unprivileged sandboxed systemd service
+on `127.0.0.1:3000`, and writes `/etc/caddy/callofjemoeder.caddy` (imported by your Caddyfile). Add a DNS **A record**
+for `play.polinderit.nl`. Config lives in `/etc/callofjemoeder.env`.
+Invite a friend: `https://play.polinderit.nl/?room=anything`.
 
-Settings live in `/etc/callofjemoeder.env` (port, allowed origin, room/player limits).
+## Layout
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+```
+src/shared   protocol types, map, physics, weapon/perk/loadout data  (used by client AND server)
+src/server   config, http, net/ (ws gateway + validation), game/ (rooms, players, systems/)
+src/client   core/ net/ input/ entities/ systems/ render/ audio/ ui/  + Game.ts (composition root)
+tests        vitest: shared logic + server integration
+```
 
 ## Security model
-- Server is authoritative: movement is re-simulated, fire rate / ammo / damage / hit detection are all server-side.
-  Clients only send inputs, so speed/aim-assist-free cheating (teleport, infinite ammo, god mode) is not possible.
-- Lag compensation for hitscan (rewinds targets by the shooter's measured latency, capped at 250 ms).
-- TLS terminated by Caddy; Node listens on 127.0.0.1 only.
-- WebSocket Origin check, 2 KB message cap, per-connection flood limit, per-IP connection limit, room/player caps,
-  strict input validation, name/chat sanitising, strict CSP + security headers.
-- systemd service runs as an unprivileged user with a read-only filesystem and no new privileges.
+- Server is authoritative: movement is re-simulated, and fire rate / ammo / damage / hit detection / loadouts are server-side.
+  Clients only send inputs, so teleporting, infinite ammo, god mode and fake stats are not possible.
+- Every client message is validated (`server/net/parse.ts`); loadouts are re-sanitised (`shared/loadout.ts`).
+- Lag compensation for hitscan, capped at 250 ms.
+- TLS by Caddy; Node listens on 127.0.0.1 only. WebSocket Origin check, 2 KB message cap, flood limit,
+  per-IP and per-room limits, strict CSP + security headers.
+- systemd service: unprivileged user, read-only filesystem, no new privileges.
+- Known limitation: snapshots contain every player's position (needed to render them), so a modified client could
+  draw enemies through walls. Server-side visibility culling is the fix if this ever matters.
