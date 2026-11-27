@@ -18,10 +18,15 @@ npm run build      # -> dist/client (static) + dist/server/index.js (single-file
 git clone https://github.com/roypolinder/play.git && cd play
 ./deploy.sh        # re-run after every `git pull`; SKIP_TESTS=1 to skip the test run
 ```
-Builds, installs `dist/` root-owned in `/opt/callofjemoeder`, runs it as an unprivileged sandboxed systemd service
-on `127.0.0.1:3000`, and writes `/etc/caddy/callofjemoeder.caddy` (imported by your Caddyfile). Add a DNS **A record**
+Builds, installs a new release under `/opt/callofjemoeder/releases/` (last 3 kept), switches `current` to it and restarts the
+unprivileged sandboxed systemd service on `127.0.0.1:3000`. If the new version fails its health check, the script **rolls back
+automatically**. It also writes `/etc/caddy/callofjemoeder.caddy` (imported by your Caddyfile). Add a DNS **A record**
 for `play.polinderit.nl`. Config lives in `/etc/callofjemoeder.env`.
 Invite a friend: `https://play.polinderit.nl/?room=anything`.
+
+## Server settings (`/etc/callofjemoeder.env`)
+`PORT`, `HOST`, `ALLOWED_ORIGINS`, `MAX_PER_ROOM` (8), `MAX_ROOMS` (20), `MAX_PER_IP` (4), `KILL_LIMIT` (30 = team score to win),
+`AFK_KICK_MS` (120000 = kick players who do nothing for 2 minutes).
 
 ## Layout
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -36,6 +41,7 @@ tests        vitest: shared logic + server integration
 ## Security model
 - Server is authoritative: movement is re-simulated, and fire rate / ammo / damage / hit detection / loadouts are server-side.
   Clients only send inputs, so teleporting, infinite ammo, god mode and fake stats are not possible.
+- Players who go inactive are kicked (so a backgrounded tab doesn't leave a sitting duck in the match).
 - Every client message is validated (`server/net/parse.ts`); loadouts are re-sanitised (`shared/loadout.ts`).
 - Lag compensation for hitscan, capped at 250 ms.
 - TLS by Caddy; Node listens on 127.0.0.1 only. WebSocket Origin check, 2 KB message cap, flood limit,

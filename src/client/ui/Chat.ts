@@ -8,7 +8,7 @@ export class Chat {
   private readonly log = $('chatlog');
   private readonly box = $<HTMLInputElement>('chatinput');
 
-  constructor(private readonly net: Connection, private readonly roster: Roster, private readonly input: Input) {
+  constructor(private readonly net: Connection, roster: Roster, private readonly input: Input) {
     net.on('chat', (m) => this.add(`${roster.nameOf(m.id)}: ${m.m}`, TEAMS[roster.teamOf(m.id)].css));
     net.on('sys', (m) => this.add(m.m, '#9fb3c8'));
     input.events.on('chat', () => this.open());

@@ -2,6 +2,7 @@
 import type { ClientMsg, CmdTuple } from '@shared/protocol';
 import { MAX_ROOM_NAME } from '@shared/constants';
 
+const ROOM_NAME = new RegExp(`^[a-z0-9_-]{1,${MAX_ROOM_NAME}}$`);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBit = (v: unknown): v is 0 | 1 => v === 0 || v === 1 || v === true || v === false;
 const bit = (v: unknown): 0 | 1 => (v === 1 || v === true ? 1 : 0);
@@ -13,7 +14,7 @@ export function parseClientMessage(raw: string): ClientMsg | null {
   const o = m as Record<string, unknown>;
   switch (o.t) {
     case 'join': {
-      const room = typeof o.room === 'string' && new RegExp(`^[a-z0-9_-]{1,${MAX_ROOM_NAME}}$`).test(o.room) ? o.room : 'main';
+      const room = typeof o.room === 'string' && ROOM_NAME.test(o.room) ? o.room : 'main';
       return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map };
     }
     case 'c': {

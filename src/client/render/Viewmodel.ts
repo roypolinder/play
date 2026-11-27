@@ -40,7 +40,10 @@ export class Viewmodel {
   setAspect(a: number): void { this.camera.aspect = a; this.camera.updateProjectionMatrix(); }
 
   setLoadout(primary: WeaponId, atts: readonly AttachmentId[], secondary: WeaponId): void {
-    for (const g of this.guns) this.root.remove(g.group);
+    for (const g of this.guns) {
+      this.root.remove(g.group);
+      g.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    }
     this.guns = [buildGun(primary, atts), buildGun(secondary, [])];
     (this.guns[0] as GunModel).group.userData.silenced = atts.includes('suppressor');
     for (const g of this.guns) {

@@ -12,6 +12,8 @@ export interface SoldierModel {
   muzzleWorld(out: THREE.Vector3): THREE.Vector3;
   showFlash(): void;
   setShadows(on: boolean): void;
+  /** Free GPU geometry (materials are shared, except this soldier's own vest). */
+  dispose(): void;
 }
 
 /** Third-person soldier. Faces -z. Feet at y=0, ~1.8m tall. Guns are built lazily per weapon id. */
@@ -79,5 +81,9 @@ export function buildSoldier(hue: number, shadows: boolean): SoldierModel {
       setTimeout(() => { flash.visible = false; }, 50);
     },
     setShadows(on) { castShadow = on; root.traverse((o) => { if (o instanceof THREE.Mesh && o !== flash) o.castShadow = on; }); },
+    dispose() {
+      root.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      vest.dispose();
+    },
   };
 }

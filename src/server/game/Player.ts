@@ -32,6 +32,8 @@ export class Player implements MoveState {
   bloom = 0; lastShot = 0;
 
   // network bookkeeping
+  /** Last time the player did something (moved, looked, shot...). Used for the AFK kick. */
+  lastActive = Date.now();
   lastSeq = 0;
   tokens = 30; lastRefill = Date.now();
   rtt = 100; pingN = 0; pingSent = 0; lastPing = 0; lastChat = 0;

@@ -6,6 +6,7 @@ import type { ServerMsg } from '@shared/protocol';
 import type { Config } from '../config';
 import type { GameServer } from '../game/GameServer';
 import type { Player } from '../game/Player';
+import { clientIp } from './ip';
 import { parseClientMessage } from './parse';
 import type { Session } from './session';
 
@@ -13,7 +14,6 @@ const MAX_PAYLOAD = 2048;
 const MAX_MSGS_PER_SEC = 400;
 const MAX_BUFFERED = 256 * 1024;
 const LOSSY_BUFFER_LIMIT = 6 * 1024;
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 class WsSession implements Session {
   player: Player | null = null;
@@ -31,13 +31,6 @@ class WsSession implements Session {
     this.ws.send(msg);
   }
   close(): void { this.ws.close(); }
-}
-
-export function clientIp(req: http.IncomingMessage): string {
-  const xff = req.headers['x-forwarded-for'];
-  const fromProxy = LOOPBACK.has(req.socket.remoteAddress ?? '');
-  if (fromProxy && typeof xff === 'string') return (xff.split(',')[0] ?? '').trim();
-  return req.socket.remoteAddress ?? 'unknown';
 }
 
 export function originAllowed(req: http.IncomingMessage, allowed: string[]): boolean {

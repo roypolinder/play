@@ -7,7 +7,7 @@ import { $, el } from './dom';
 export class KillFeed {
   private readonly root = $('killfeed');
 
-  constructor(net: Connection, private readonly roster: Roster) {
+  constructor(net: Connection, roster: Roster) {
     net.on('kill', (m) => {
       const row = el('div');
       const killer = m.k ? roster.nameOf(m.k) : '';

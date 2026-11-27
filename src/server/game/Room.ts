@@ -20,6 +20,9 @@ export class Room {
   map: MapDef;
   private mapIndex = 0;
 
+  /** True when the room cycles through several maps. */
+  get rotating(): boolean { return this.rotation.length > 1; }
+
   /** `rotation` is the list of maps this room cycles through, one per round. */
   constructor(readonly name: string, private readonly rotation: MapId[]) {
     this.map = MAPS[rotation[0] as MapId];

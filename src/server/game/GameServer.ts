@@ -3,6 +3,7 @@ import type { ClientMsg } from '@shared/protocol';
 import { SNAPSHOT_MS } from '@shared/constants';
 import { sanitizeLoadout } from '@shared/loadout';
 import { isMapChoice } from '@shared/maps';
+import type { RoomInfo } from '@shared/api';
 import type { Config } from '../config';
 import type { Session } from '../net/session';
 import { Player } from './Player';
@@ -22,7 +23,7 @@ export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit'>) {
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs'>) {
     this.rooms = new RoomManager(cfg.maxRooms);
   }
 
@@ -33,10 +34,20 @@ export class GameServer {
     }, 5000));
   }
 
+  /** Read-only room summary for the menu (does not create the room). */
+  roomInfo(name: string): RoomInfo {
+    const room = this.rooms.rooms.get(name);
+    if (!room) return { exists: false, max: this.cfg.maxPerRoom };
+    return { exists: true, map: room.map.id, rotating: room.rotating, players: room.players.size, max: this.cfg.maxPerRoom };
+  }
+
   stop(): void { for (const t of this.timers) clearInterval(t); this.timers = []; }
 
   tick(now: number): void {
     for (const room of this.rooms.rooms.values()) {
+      for (const p of [...room.players.values()]) {
+        if (p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
+      }
       tickMatch(room, now, this.cfg.scoreLimit);
       simulateGrenades(room, now);
       sendSnapshots(room, now);
@@ -52,10 +63,10 @@ export class GameServer {
     }
     switch (msg.t) {
       case 'c': applyCommands(p, msg.c, now); break;
-      case 'f': shoot(p.room, p, msg, now); break;
-      case 'g': throwGrenade(p.room, p, msg.yaw, msg.pitch, now); break;
-      case 'r': if (p.alive) startReload(p, now); break;
-      case 'w': switchSlot(p, msg.i, now); break;
+      case 'f': p.lastActive = now; shoot(p.room, p, msg, now); break;
+      case 'g': p.lastActive = now; throwGrenade(p.room, p, msg.yaw, msg.pitch, now); break;
+      case 'r': p.lastActive = now; if (p.alive) startReload(p, now); break;
+      case 'w': p.lastActive = now; switchSlot(p, msg.i, now); break;
       case 'loadout': p.pending = sanitizeLoadout(msg.l); break; // applies on next spawn
       case 'pong':
         if (msg.n === p.pingN && p.pingSent) { p.rtt = p.rtt * 0.7 + (now - p.pingSent) * 0.3; p.pingSent = 0; }
@@ -63,6 +74,7 @@ export class GameServer {
       case 'chat': {
         if (now - p.lastChat < 800) break;
         p.lastChat = now;
+        p.lastActive = now;
         // eslint-disable-next-line no-control-regex
         const m = msg.m.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100);
         if (m) p.room.broadcast({ t: 'chat', id: p.id, m });

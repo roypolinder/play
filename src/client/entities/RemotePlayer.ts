@@ -120,5 +120,5 @@ export class RemotePlayer {
     }
   }
 
-  dispose(scene: THREE.Scene): void { scene.remove(this.model.root); this.tag.dispose(); }
+  dispose(scene: THREE.Scene): void { scene.remove(this.model.root); this.model.dispose(); this.tag.dispose(); }
 }

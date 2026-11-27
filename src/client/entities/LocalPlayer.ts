@@ -1,5 +1,6 @@
 import type { CmdTuple, MeState, ServerMsgOf } from '@shared/protocol';
 import { MAX_HP } from '@shared/constants';
+import { LETHALS } from '@shared/equipment';
 import { clamp } from '@shared/math';
 import { effectiveStats, sanitizeLoadout, speedMult, DEFAULT_CLASSES, type Loadout } from '@shared/loadout';
 import { newMoveState, stepMove, type MoveCmd } from '@shared/sim';
@@ -52,7 +53,7 @@ export class LocalPlayer {
     this.slot = 0;
     this.mag = [this.stats[0].mag, this.stats[1].mag];
     this.res = [this.stats[0].reserve, this.stats[1].reserve];
-    this.grenades = m.loadout.lethal === 'frag' ? 2 : 0;
+    this.grenades = LETHALS[m.loadout.lethal].count;
   }
 
   look(dx: number, dy: number, sensitivity: number, zoomFactor: number): void {

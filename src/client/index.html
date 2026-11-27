@@ -6,6 +6,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0e12">
 <title>Call of Jemoeder</title>
+<meta name="description" content="Fast multiplayer arena shooter in your browser. Team deathmatch, custom classes, four maps. Works on desktop and phone.">
+<meta property="og:title" content="Call of Jemoeder">
+<meta property="og:description" content="Join my match: fast multiplayer arena shooter in your browser.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -60,6 +64,7 @@
       <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
       <div class="lbl maplbl">MAP</div>
       <div id="mapcards"></div>
+      <div id="mapnote"></div>
       <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
       <label>Room code <input id="room" maxlength="16" autocomplete="off" spellcheck="false"></label>
       <div class="row">

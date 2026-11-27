@@ -183,3 +183,6 @@ body.touch #banner{font-size:24px}
   input[type=text],input:not([type]){width:55%}
 }
 .maplbl{margin:4px 0 8px}
+#mapnote{color:#ffb347;font-size:12.5px;line-height:1.5;min-height:0;margin:-2px 0 10px}
+#mapnote:empty{display:none}
+.mapcard.dis{opacity:.45;cursor:not-allowed}.mapcard.dis.sel{opacity:1}

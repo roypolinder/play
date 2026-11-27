@@ -6,8 +6,8 @@ import { attachGateway } from './net/gateway';
 
 /** Build a runnable server (not yet listening). Exposed for integration tests. */
 export function createServer(cfg: Config) {
-  const http = createHttpServer(cfg.distDir);
   const game = new GameServer(cfg);
+  const http = createHttpServer(cfg.distDir, game);
   const gateway = attachGateway(http, game, cfg);
   game.start();
   return {

@@ -50,20 +50,23 @@ fi
 # --- build + test
 say "Installing dependencies and building"
 cd "$SRC"
-npm ci
+npm ci --no-audit --no-fund
 npm run build            # typecheck + client bundle + single-file server bundle
 if [ -z "${SKIP_TESTS:-}" ]; then
   say "Running tests (set SKIP_TESTS=1 to skip)"
   npm test || die "Tests failed, not deploying."
 fi
 
-# --- install files (root-owned, read-only for the service user). The server is one bundled file: no node_modules needed.
-say "Installing to $APP_DIR"
-$SUDO mkdir -p "$APP_DIR"
-$SUDO rm -rf "$APP_DIR/dist" "$APP_DIR/server" "$APP_DIR/shared" "$APP_DIR/node_modules" "$APP_DIR/package.json" "$APP_DIR/package-lock.json"
-$SUDO cp -r "$SRC/dist" "$APP_DIR/dist"
+# --- install as a new release (root-owned, read-only for the service user). The server is one bundled file: no node_modules needed.
+# Layout: $APP_DIR/releases/<timestamp>/dist, and $APP_DIR/current -> the live release. Old releases are kept for rollback.
+RELEASE="$APP_DIR/releases/$(date +%Y%m%d-%H%M%S)"
+say "Installing release $(basename "$RELEASE")"
+$SUDO mkdir -p "$RELEASE"
+$SUDO cp -r "$SRC/dist" "$RELEASE/dist"
 $SUDO chown -R root:root "$APP_DIR"
 $SUDO chmod -R go-w,a+rX "$APP_DIR"
+PREVIOUS="$($SUDO readlink -f "$APP_DIR/current" 2>/dev/null || true)"
+$SUDO rm -rf "$APP_DIR/dist" "$APP_DIR/server" "$APP_DIR/shared" "$APP_DIR/node_modules" "$APP_DIR/package.json" "$APP_DIR/package-lock.json"  # legacy layout
 
 # --- service user
 if ! id "$SVC_USER" >/dev/null 2>&1; then
@@ -98,7 +101,7 @@ After=network.target
 [Service]
 Type=simple
 User=$SVC_USER
-WorkingDirectory=$APP_DIR
+WorkingDirectory=$APP_DIR/current
 EnvironmentFile=$ENV_FILE
 ExecStart=$NODE_BIN dist/server/index.js
 Restart=always
@@ -120,6 +123,7 @@ TasksMax=64
 [Install]
 WantedBy=multi-user.target
 UNIT
+$SUDO ln -sfn "$RELEASE" "$APP_DIR/current"   # atomic switch to the new release
 $SUDO systemctl daemon-reload
 $SUDO systemctl enable "$SERVICE" >/dev/null
 $SUDO systemctl restart "$SERVICE"
@@ -133,7 +137,19 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS "http://$HOST_ACTUAL:$PORT_ACTUAL/healthz" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
-[ -n "$ok" ] || { $SUDO journalctl -u "$SERVICE" -n 30 --no-pager; die "Service did not come up."; }
+if [ -z "$ok" ]; then
+  $SUDO journalctl -u "$SERVICE" -n 30 --no-pager || true
+  if [ -n "$PREVIOUS" ] && [ -d "$PREVIOUS" ]; then
+    say "New release is unhealthy: rolling back to $(basename "$PREVIOUS")"
+    $SUDO ln -sfn "$PREVIOUS" "$APP_DIR/current"
+    $SUDO systemctl restart "$SERVICE"
+    $SUDO rm -rf "$RELEASE"
+    die "Deploy failed; the previous version is running again."
+  fi
+  die "Service did not come up."
+fi
+# keep the 3 newest releases
+$SUDO sh -c "ls -1dt '$APP_DIR'/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf"
 echo "Game server is running on http://$HOST_ACTUAL:$PORT_ACTUAL"
 
 # --- Caddy (same layout as the learning-platform: one site file per app, imported by the main Caddyfile)

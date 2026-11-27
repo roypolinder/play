@@ -7,6 +7,8 @@ import { $, show } from './dom';
 /** In-game overlay. All DOM writes are cached so per-frame updates are nearly free. */
 export class Hud {
   private readonly root = $('hud');
+  private readonly hpBar = $('hpbar').firstElementChild as HTMLElement;
+  private readonly weaponsEl = $('weapons');
   private readonly cache = new Map<string, string>();
   private perkKey = '';
 
@@ -26,7 +28,7 @@ export class Hud {
   update(local: LocalPlayer, roster: Roster, o: { reloading: boolean; stats: string }): void {
     const hp = Math.max(0, Math.ceil(local.hp));
     this.set('hpnum', String(hp));
-    const bar = $('hpbar').firstElementChild as HTMLElement;
+    const bar = this.hpBar;
     bar.style.width = `${Math.max(0, Math.min(100, (hp / local.maxHp) * 100))}%`;
     bar.style.background = hp / local.maxHp > 0.4 ? '' : 'linear-gradient(90deg,#ff3b30,#ff7a1a)';
 
@@ -43,7 +45,7 @@ export class Hud {
     const wk = `${local.loadout.primary}|${local.loadout.secondary}|${local.slot}`;
     if (wk !== this.perkKey) {
       this.perkKey = wk;
-      const wrap = $('weapons');
+      const wrap = this.weaponsEl;
       wrap.innerHTML = '';
       local.stats.forEach((s, i) => {
         const span = document.createElement('span');

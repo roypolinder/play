@@ -13,6 +13,7 @@ export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
   for (const [seq, f, s, j, yaw, pitch] of cmds) {
     if (seq <= p.lastSeq) continue;
     p.lastSeq = seq;
+    if (f !== 0 || s !== 0 || j === 1 || Math.abs(yaw - p.yaw) > 1e-3 || Math.abs(pitch - p.pitch) > 1e-3) p.lastActive = now;
     if (p.tokens < 1 || !p.alive) continue;
     p.tokens--;
     stepMove(p, { f, s, j: j === 1, yaw }, p.room.map);

@@ -30,6 +30,7 @@ import { Chat } from './ui/Chat';
 import { Scoreboard } from './ui/Scoreboard';
 import { ClassEditor } from './ui/ClassEditor';
 import { MapPicker } from './ui/MapPicker';
+import { fetchRoomInfo } from './net/roomInfo';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
@@ -73,6 +74,8 @@ export class Game {
   private lastError = '';
   private fps = 0; private fpsFrames = 0; private fpsAt = performance.now();
   private cmdBatch: ReturnType<LocalPlayer['stepFixed']>['cmd'][] = [];
+  private roomCheck: AbortController | null = null;
+  private roomTimer = 0;
   private lastFlush = 0;
   private mapLoaded = false;
   private lastSnapAt = 0;
@@ -84,7 +87,7 @@ export class Game {
     this.screens = new Screens(this.classes, {
       onJoin: (name, room) => this.join(name, room),
       onResume: () => this.input.requestLock(),
-      onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.previewChosenMap(); },
+      onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.scheduleRoomCheck(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
     bindSettingsPanel(s);
 
@@ -101,6 +104,10 @@ export class Game {
     // map: preview the chosen map behind the menu
     this.loadMap(this.mapPicker.value === 'rotate' ? DEFAULT_MAP : this.mapPicker.value);
     this.mapPicker.onChange((c) => { if (!this.net.connected && c !== 'rotate') this.loadMap(c); });
+    // typing a room code that already exists locks the map picker to that room's map
+    $('room').addEventListener('input', () => this.scheduleRoomCheck());
+    $('private').addEventListener('click', () => this.scheduleRoomCheck());
+    this.scheduleRoomCheck();
     s.changes.on('scale', () => this.applySettings());
     s.changes.on('shadows', () => this.applySettings());
     s.changes.on('vol', (v) => this.sound.setVolume(v / 100));
@@ -138,6 +145,7 @@ export class Game {
 
   // ------------------------------------------------------------ session lifecycle
   private join(rawName: string, rawRoom: string): void {
+    if (this.net.active) return; // already connecting/connected
     const name = rawName.trim().slice(0, 16) || 'Player';
     this.settings.set('name', name);
     this.lastError = '';
@@ -220,7 +228,7 @@ export class Game {
       this.endSession();
       this.input.exitLock();
       this.screens.open(false, this.lastError || (wasOpen ? 'Disconnected from server.' : 'Could not connect to the server.'));
-      this.previewChosenMap();
+      this.scheduleRoomCheck();
     });
   }
 
@@ -241,6 +249,24 @@ export class Game {
     this.arena.map = MAPS[id];
     this.world.load(MAPS[id], THEMES[id]);
     this.minimap.setMap(MAPS[id]);
+  }
+
+  /** Debounced lookup of the typed room: lock the map cards and preview the room's real map if it exists. */
+  private scheduleRoomCheck(): void {
+    clearTimeout(this.roomTimer);
+    this.roomTimer = window.setTimeout(() => void this.checkRoom(), 250);
+  }
+
+  private async checkRoom(): Promise<void> {
+    if (this.net.connected) return;
+    const room = cleanRoom($<HTMLInputElement>('room').value);
+    this.roomCheck?.abort();
+    const ctl = (this.roomCheck = new AbortController());
+    const info = await fetchRoomInfo(room, ctl.signal);
+    if (ctl.signal.aborted) return;
+    this.mapPicker.setRoom(info, room);
+    if (info?.exists && info.map) this.loadMap(info.map);
+    else this.previewChosenMap();
   }
 
   private previewChosenMap(): void {
@@ -315,7 +341,7 @@ export class Game {
       const uav = now < this.uavUntil;
       this.hud.setUav(uav);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
-        [...this.remotes].map((r) => ({ x: r.x, z: r.z, yaw: r.yaw, team: r.team, ghost: r.ghost, alive: r.alive })), uav);
+        this.remotes, uav);
       if (!local.alive && !this.roundOver && this.respawnMs) {
         this.hud.bannerSmall(`Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
       }
