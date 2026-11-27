@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Deploy / update Call of Jemoeder on the VPS.
+#   git clone <repo> && cd callofjemoeder && ./deploy.sh
+#   (later)  git pull && ./deploy.sh
+#
+# What it does: builds the game, installs it root-owned in /opt/callofjemoeder,
+# runs it as an unprivileged, sandboxed systemd service bound to 127.0.0.1,
+# and tells you what to add to Caddy.
+#
+# Options (env vars): DOMAIN=play.polinderit.nl PORT=3000 BIND_HOST=127.0.0.1
+set -euo pipefail
+
+DOMAIN="${DOMAIN:-play.polinderit.nl}"
+PORT="${PORT:-3000}"
+BIND_HOST="${BIND_HOST:-127.0.0.1}"
+APP_DIR="/opt/callofjemoeder"
+SVC_USER="callofjemoeder"
+SERVICE="callofjemoeder"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+say() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }
+die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
+
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+  command -v sudo >/dev/null || die "Run as root or install sudo."
+  SUDO="sudo"
+fi
+
+# --- Node.js >= 20
+node_ok() { command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; }
+if ! node_ok; then
+  say "Node.js >= 20 not found."
+  if command -v apt-get >/dev/null; then
+    read -r -p "Install Node 22 from NodeSource (needs internet + sudo)? [y/N] " a
+    if [[ "$a" =~ ^[Yy]$ ]]; then
+      curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO -E bash -
+      $SUDO apt-get install -y nodejs
+    fi
+  fi
+  node_ok || die "Please install Node.js 20+ and re-run."
+fi
+command -v systemctl >/dev/null || die "systemd is required."
+
+# --- port check (the learning-platform uses 8080; ours defaults to 3000)
+if ! $SUDO systemctl is-active --quiet "$SERVICE" && ss -ltn 2>/dev/null | grep -q ":$PORT "; then
+  die "Port $PORT is already in use. Re-run with another one: PORT=3100 ./deploy.sh"
+fi
+
+# --- build + test
+say "Installing dependencies and building"
+cd "$SRC"
+npm ci
+npm run build
+node scripts/test-bots.mjs || die "Tests failed, not deploying."
+
+# --- install files (root-owned, read-only for the service user)
+say "Installing to $APP_DIR"
+$SUDO mkdir -p "$APP_DIR"
+$SUDO rm -rf "$APP_DIR/server" "$APP_DIR/shared" "$APP_DIR/dist" "$APP_DIR/node_modules"
+$SUDO cp -r "$SRC/server" "$SRC/shared" "$SRC/dist" "$SRC/package.json" "$SRC/package-lock.json" "$APP_DIR/"
+(cd "$APP_DIR" && $SUDO npm ci --omit=dev --ignore-scripts)
+$SUDO chown -R root:root "$APP_DIR"
+$SUDO chmod -R go-w,a+rX "$APP_DIR"
+
+# --- service user
+if ! id "$SVC_USER" >/dev/null 2>&1; then
+  say "Creating system user $SVC_USER"
+  $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
+fi
+
+# --- config (kept across deploys)
+ENV_FILE="/etc/callofjemoeder.env"
+if [ ! -f "$ENV_FILE" ]; then
+  say "Writing $ENV_FILE"
+  $SUDO tee "$ENV_FILE" >/dev/null <<ENV
+PORT=$PORT
+HOST=$BIND_HOST
+ALLOWED_ORIGINS=https://$DOMAIN
+MAX_PER_ROOM=8
+MAX_ROOMS=20
+MAX_PER_IP=4
+KILL_LIMIT=20
+ENV
+  $SUDO chmod 644 "$ENV_FILE"
+fi
+
+# --- systemd unit
+say "Installing systemd service"
+NODE_BIN="$(command -v node)"
+$SUDO tee "/etc/systemd/system/$SERVICE.service" >/dev/null <<UNIT
+[Unit]
+Description=Call of Jemoeder game server
+After=network.target
+
+[Service]
+Type=simple
+User=$SVC_USER
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$NODE_BIN server/index.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryMax=512M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable "$SERVICE" >/dev/null
+$SUDO systemctl restart "$SERVICE"
+
+# --- health check
+PORT_ACTUAL="$($SUDO sh -c ". $ENV_FILE; echo \$PORT")"
+HOST_ACTUAL="$($SUDO sh -c ". $ENV_FILE; echo \$HOST")"
+say "Health check"
+ok=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -fsS "http://$HOST_ACTUAL:$PORT_ACTUAL/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 1
+done
+[ -n "$ok" ] || { $SUDO journalctl -u "$SERVICE" -n 30 --no-pager; die "Service did not come up."; }
+echo "Game server is running on http://$HOST_ACTUAL:$PORT_ACTUAL"
+
+# --- Caddy (same layout as the learning-platform: one site file per app, imported by the main Caddyfile)
+CADDY_SITE="/etc/caddy/$SERVICE.caddy"
+CADDYFILE="/etc/caddy/Caddyfile"
+command -v caddy >/dev/null || die "Caddy not found. Install it first (or add Caddyfile.snippet to your proxy by hand)."
+say "Configuring Caddy for $DOMAIN"
+sed "s/play.polinderit.nl/$DOMAIN/; s/127.0.0.1:3000/$HOST_ACTUAL:$PORT_ACTUAL/" "$SRC/Caddyfile.snippet" | $SUDO tee "$CADDY_SITE" >/dev/null
+if [ ! -f "$CADDYFILE" ]; then
+  printf '# Sites are kept in separate files.\nimport %s\n' "$CADDY_SITE" | $SUDO tee "$CADDYFILE" >/dev/null
+elif ! $SUDO grep -qF "import $CADDY_SITE" "$CADDYFILE"; then
+  printf '\nimport %s\n' "$CADDY_SITE" | $SUDO tee -a "$CADDYFILE" >/dev/null
+  echo "Added the site to your existing $CADDYFILE"
+fi
+$SUDO caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 \
+  || die "Caddy rejected the configuration; run: caddy validate --config $CADDYFILE"
+$SUDO systemctl reload-or-restart caddy
+echo "Caddy serves https://$DOMAIN"
+
+say "Done. Make sure DNS has an A record: $DOMAIN -> this server's IP"
+echo "Play at: https://$DOMAIN     Logs: sudo journalctl -u $SERVICE -f"

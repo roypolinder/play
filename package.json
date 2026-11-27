@@ -1,0 +1,16 @@
+{
+  "name": "callofjemoeder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer browser FPS",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server/index.js",
+    "dev": "npm run build && PORT=3000 node server/index.js",
+    "test": "node scripts/test-bots.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "^0.170.0" }
+}

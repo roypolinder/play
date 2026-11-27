@@ -1,0 +1,12 @@
+# Managed by callofjemoeder deploy.sh (written to /etc/caddy/callofjemoeder.caddy)
+play.polinderit.nl {
+	# WebSockets are proxied automatically; no buffering so game traffic is never delayed.
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1
+	}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
