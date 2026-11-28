@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { angleLerp } from '@shared/math';
 import { MAX_HP } from '@shared/constants';
 import { TEAMS, type TeamId } from '@shared/teams';
-import type { WeaponId } from '@shared/weapons';
-import { buildSoldier, type SoldierModel } from '../render/models/soldier';
+import { WEAPONS, type WeaponId } from '@shared/weapons';
+import type { CosmeticId } from '@shared/cosmetics';
+import type { CamoId } from '@shared/weaponxp';
+import { buildSoldier, restPose, type SoldierModel } from '../render/models/soldier';
 
 interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number }
 const MAX_EXTRAPOLATE_MS = 120;
@@ -55,11 +57,21 @@ export class RemotePlayer {
   culled = false;
   crouched = false;
   lean = 0;
+  sprinting = false;
+  reloading = false;
+  sliding = false;
+  mantling = false;
+  onGround = true;
   private crouchAmt = 0;
   private leanAmt = 0;
+  private readonly pose = restPose();
+  private reloadStart = 0;
+  private cos: CosmeticId = 'standard';
+  private camo: CamoId = 'none';
   pitch = 0;
   hp = MAX_HP;
   weapon: WeaponId = 'raider';
+  hasWeapon = false;
   ghost = false;
   silenced = false;
   x = 0; y = 0; z = 0; yaw = 0;
@@ -69,7 +81,7 @@ export class RemotePlayer {
   private stepTimer = 0;
 
   constructor(readonly id: number, public name: string, readonly team: TeamId, shadows: boolean) {
-    this.model = buildSoldier(TEAMS[team].hue, shadows);
+    this.model = buildSoldier(TEAMS[team].hue, shadows, this.cos);
     this.tag = new NameTag(TEAMS[team].css);
     this.model.root.add(this.tag.sprite);
   }
@@ -81,6 +93,14 @@ export class RemotePlayer {
     if (this.buf.length > 30) this.buf.shift();
   }
 
+  /** Cosmetic and the camo of their primary (from the scoreboard rows). */
+  setAppearance(cos: CosmeticId, camo: CamoId): void {
+    if (cos !== this.cos) { this.cos = cos; this.model.setCosmetic(cos); }
+    if (camo !== this.camo) { this.camo = camo; this.model.setWeapon(this.weapon, this.camoFor(this.weapon)); }
+  }
+  private camoFor(w: WeaponId): CamoId { return WEAPONS[w].slot === 'primary' ? this.camo : 'none'; }
+  setWeapon(w: WeaponId): void { this.weapon = w; this.model.setWeapon(w, this.camoFor(w)); }
+
   /** Repeat the last position while dead so interpolation stays smooth. */
   resetBuffer(): void { this.buf.length = 0; }
 
@@ -89,7 +109,7 @@ export class RemotePlayer {
     if (l) this.buf.push({ ...l, t });
   }
 
-  update(dt: number, renderT: number, onStep: (x: number, z: number, dist: number) => void, camX: number, camZ: number): void {
+  update(dt: number, renderT: number, onStep: (x: number, z: number, dist: number, sprint: boolean) => void, camX: number, camZ: number): void {
     const b = this.buf;
     if (!b.length || this.culled) { this.model.root.visible = false; return; }
     this.model.root.visible = true;
@@ -112,25 +132,35 @@ export class RemotePlayer {
     this.x = x; this.y = y; this.z = z; this.yaw = ry; this.pitch = rp;
 
     const m = this.model;
-    // stance pose: lower the body when crouched, tilt sideways when leaning
-    this.crouchAmt += ((this.crouched ? 1 : 0) - this.crouchAmt) * Math.min(1, dt * 14);
+    const k = Math.min(1, dt * 12);
+    this.crouchAmt += ((this.crouched && !this.sliding ? 1 : 0) - this.crouchAmt) * Math.min(1, dt * 14);
     this.leanAmt += (this.lean - this.leanAmt) * Math.min(1, dt * 14);
-    m.root.scale.y = 1 - 0.36 * this.crouchAmt;
+    const p = this.pose;
+    p.crouch = this.crouchAmt;
+    p.lean = this.leanAmt;
+    p.sprint += ((this.sprinting ? 1 : 0) - p.sprint) * k;
+    p.slide += ((this.sliding ? 1 : 0) - p.slide) * k;
+    p.mantle += ((this.mantling ? 1 : 0) - p.mantle) * k;
+    p.air += ((!this.onGround && !this.mantling ? 1 : 0) - p.air) * Math.min(1, dt * 6);
+    p.pitch = rp;
+    this.phase += this.speed * dt * (1.55 - (this.sprinting ? 0.25 : 0));
+    p.phase = this.phase;
+    p.speed = this.speed;
+    if (this.reloading && !this.reloadStart) this.reloadStart = performance.now();
+    if (!this.reloading) this.reloadStart = 0;
+    p.reload = this.reloadStart ? Math.min(1, (performance.now() - this.reloadStart) / 1000 / WEAPONS[this.weapon].reload) : -1;
+    const prevDead = this.fall;
+    this.fall += ((this.alive ? 0 : 1) - this.fall) * Math.min(1, dt * (this.alive ? 10 : 4));
+    if (prevDead < 0.01 && this.fall >= 0.01) p.fallSide = [0, 0, -1, 1][Math.floor(Math.random() * 4)] as number;
+    p.dead = this.fall * this.fall * (3 - 2 * this.fall);
+    m.applyPose(p);
     m.root.position.set(x, y, z);
     m.root.rotation.y = ry;
-    m.upper.rotation.x = rp * 0.8;
-    this.phase += this.speed * dt * 1.7;
-    const sw = Math.sin(this.phase) * 0.9 * Math.min(1, this.speed / 5);
-    m.legL.rotation.x = sw; m.legR.rotation.x = -sw;
-    this.fall += ((this.alive ? 0 : 1) - this.fall) * Math.min(1, dt * 8);
-    m.upper.rotation.z = -this.leanAmt * 0.3;
-    m.root.rotation.x = this.fall * (Math.PI / 2);
-    m.root.position.y += this.fall * 0.15;
 
     const dist = Math.hypot(x - camX, z - camZ);
-    if (this.alive && this.speed > 3 && dist < 25) {
+    if (this.alive && this.speed > 3 && dist < 30 && this.onGround && !this.sliding) {
       this.stepTimer -= dt;
-      if (this.stepTimer <= 0) { this.stepTimer = 0.36; onStep(x, z, dist); }
+      if (this.stepTimer <= 0) { this.stepTimer = this.sprinting ? 0.29 : 0.36; onStep(x, z, dist, this.sprinting); }
     }
   }
 

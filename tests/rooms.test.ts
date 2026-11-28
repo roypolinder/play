@@ -27,7 +27,7 @@ describe('rooms and maps', () => {
 describe('parse', () => {
   it('keeps analog values but clamps them', () => {
     const m = parseClientMessage(JSON.stringify({ t: 'c', c: [[1, 0.5, -3, 0, 0, 0], [2, 'x', 0, 0, 0, 0]] }));
-    expect(m && m.t === 'c' && m.c).toEqual([[1, 0.5, -1, 0, 0, 0, 0, 0]]);
+    expect(m && m.t === 'c' && m.c).toEqual([[1, 0.5, -1, 0, 0, 0, 0, 0, 0]]);
   });
   it('rejects malformed messages', () => {
     for (const bad of ['', '[]', '{"t":"nope"}', '{"t":"f","yaw":"a","pitch":0}', '{"t":"w","i":2}']) expect(parseClientMessage(bad)).toBeNull();

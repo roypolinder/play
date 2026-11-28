@@ -25,15 +25,17 @@ client                                   server (30 Hz snapshots)
 | module | job |
 |---|---|
 | `config.ts` | env -> typed config |
-| `http.ts` | static files, security headers, `/healthz` |
+| `http.ts` | static files, security headers, `/healthz`, `/api/*` (accounts, servers, prestige, cosmetic) |
 | `net/gateway.ts` | WebSocket upgrade, Origin/IP checks, flood limit, heartbeat |
 | `net/parse.ts` | untrusted JSON -> typed `ClientMsg` (or null) |
 | `game/GameServer.ts` | routes messages to systems, tick loop |
 | `game/Room.ts`, `Player.ts`, `RoomManager.ts` | state |
 | `game/systems/movement.ts` | rate-limited authoritative movement |
-| `game/systems/combat.ts` | shooting, spread/bloom, falloff, reload, weapon switch |
+| `game/systems/combat.ts` | shooting, recoil patterns, hit zones, penetration (`traceShot`), falloff, reload, hit log |
 | `game/systems/grenades.ts` | grenade physics + explosions |
-| `game/systems/match.ts` | teams, spawns, kills, UAV streak, rounds |
+| `game/systems/match.ts` | teams, spawns, kills, weapon XP, kill cam, awards, play of the game, rounds |
+| `game/systems/replay.ts` | `Recorder`: 10 s ring buffer of positions/shots/kills/booms, cut into `ReplayClip`s |
+| `game/bots/ai.ts` | bot brain: roam / engage / cover / investigate / flank, hearing via `Room.noises`, grenades |
 | `game/systems/snapshot.ts` | per-player snapshots |
 | `game/systems/lagcomp.ts` | position history |
 
@@ -44,15 +46,24 @@ client                                   server (30 Hz snapshots)
 | `net/` | typed `Connection`, `ClockSync` |
 | `input/` | keyboard/mouse/pointer lock |
 | `entities/` | `LocalPlayer` (prediction), `RemotePlayer(s)`, `Grenades` |
-| `systems/` | `WeaponSystem` (fire/reload/ADS/recoil), `Feedback` (network events -> sound/effects/HUD) |
-| `render/` | three.js: `Renderer`, `World`, `Effects`, `CameraRig`, `Viewmodel`, `Minimap`, `models/` |
+| `systems/` | `WeaponSystem` (fire/reload/ADS/recoil pattern/sprint-out), `Feedback` (network events -> sound/effects/HUD) |
+| `render/` | three.js: `Renderer`, `World` (props, lamps, soft zones, shadow quality), `Effects` (tracers, smoke, casings, decals), `Replay` (kill cam / POTG), `CameraRig`, `Viewmodel`, `Minimap`, `models/` |
 | `audio/` | synthesized `Sound`, `spatial` |
-| `ui/` | `Screens` (menu/pause), `ClassEditor`, `Hud`, `KillFeed`, `Chat`, `Scoreboard` |
+| `ui/` | `Screens` (menu/pause), `ClassEditor`, `Hud`, `KillFeed`, `Chat`, `Scoreboard`, `EndScreen`, `Markers`, `HitLog`, `PlayersPanel`, `Loading`, `ServerPicker` |
 
 ## Maps
 A map is data (`MapDef`: boxes + spawns + half-size). Physics functions take the map as a parameter (`stepMove(s, cmd, map)`,
 `castMap(map, ...)`), so different rooms can play different maps at the same time. Each room either fixes one map or rotates
 through all of them, one per round (`Room.advanceMap`). The client swaps the 3D world with `World.load(map, theme)`.
+
+Maps also carry `zones` (soft ground that muffles footsteps) and `lights` (lamps). Boxes can have a `prop` kind (barrel, sandbags,
+jersey, lamp, tires, fence, pallets): physics uses the box, the client draws a detailed model. Material `thin` is cover that bullets pass through.
+
+## Shooting
+Shared code decides where a bullet goes: `recoilOffset(w, n)` (fixed pattern, burst index `n` recovers over time), `inaccuracy()`
+(hip/movement cone) and `pelletPattern()`. The client shows the camera at the recoil offset but sends its true view, so the server
+adds the same offset itself (and anti-cheat aim checks still compare real view directions). `traceShot` walks the ray through every box
+and multiplies damage by `penMultAt` for each layer of cover passed, according to `MAT_RESIST` and the weapon's `pen`.
 
 ## Input
 `input/Input.ts` exposes the same polled state for keyboard/mouse and touch. `ui/TouchControls.ts` (floating stick, look zone,

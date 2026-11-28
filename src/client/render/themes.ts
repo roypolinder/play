@@ -26,6 +26,12 @@ export interface Theme {
   /** Four glowing strips along the arena walls (null = none). */
   strips: [number, number, number, number] | null;
   css: string; // accent shown on the map card
+  /** Prop colours: barrels, stripes on barriers, sandbags, wood. */
+  props: { barrel: number; stripe: number; sand: number; wood: number };
+  /** Lamp light colour/intensity outdoors and indoors. */
+  lamp: { color: number; intensity: number; indoor: number; indoorIntensity: number };
+  /** Colour of the footstep-muffling patches (carpet / deep snow / soft sand). */
+  soft: string;
 }
 
 export const THEMES: Record<MapId, Theme> = {
@@ -39,10 +45,14 @@ export const THEMES: Record<MapId, Theme> = {
       wall: { style: 'panel', base: '#5f6b78', accent: '#e7b416', tile: 4, roughness: 0.7, metalness: 0.15 },
       concrete: { style: 'concrete', base: '#8b8e92', accent: '#000000', tile: 3, roughness: 0.95, metalness: 0 },
       crate: { style: 'crate', base: '#a77b4b', accent: '#5a3d20', tile: 2, roughness: 0.85, metalness: 0 },
+      thin: { style: 'crate', base: '#b48a57', accent: '#7a5530', tile: 1.5, roughness: 0.85, metalness: 0 },
       metal: { style: 'metal', base: '#48525c', accent: '#d9a517', tile: 3, roughness: 0.45, metalness: 0.5 },
     },
     strips: [0x20e0ff, 0xff3fa4, 0xffb020, 0x60ff70],
     css: '#8fa0b3',
+    props: { barrel: 0x2c5f9e, stripe: 0xe7b416, sand: 0x8c7a5a, wood: 0x9a7246 },
+    lamp: { color: 0xffe0b0, intensity: 9, indoor: 0xfff1d8, indoorIntensity: 7 },
+    soft: '#2a2f2a',
   },
   dustbowl: {
     sky: { top: 0x3b86dc, bottom: 0xf0d7a6, sunDir: [0.3, 0.8, 0.2], stars: false },
@@ -54,10 +64,14 @@ export const THEMES: Record<MapId, Theme> = {
       wall: { style: 'adobe', base: '#c9a56b', accent: '#9c7a45', tile: 4, roughness: 1, metalness: 0 },
       concrete: { style: 'sandstone', base: '#d9c18f', accent: '#b69b66', tile: 3, roughness: 1, metalness: 0 },
       crate: { style: 'crate', base: '#b58a55', accent: '#6f4f2a', tile: 2, roughness: 0.9, metalness: 0 },
+      thin: { style: 'crate', base: '#a8804d', accent: '#6f4f2a', tile: 1.5, roughness: 0.9, metalness: 0 },
       metal: { style: 'metal', base: '#7d6a58', accent: '#c26a2a', tile: 3, roughness: 0.6, metalness: 0.35 },
     },
     strips: null,
     css: '#e6b25c',
+    props: { barrel: 0x9a4a24, stripe: 0xd8d0c0, sand: 0xc2a46e, wood: 0x8a6034 },
+    lamp: { color: 0xffd28a, intensity: 6, indoor: 0xffc27a, indoorIntensity: 8 },
+    soft: '#d8be86',
   },
   frostbite: {
     sky: { top: 0x7f9bb8, bottom: 0xe2ebf3, sunDir: [0.2, 0.45, 0.5], stars: false },
@@ -69,10 +83,14 @@ export const THEMES: Record<MapId, Theme> = {
       wall: { style: 'ice', base: '#b9d2e6', accent: '#7fa6c6', tile: 4, roughness: 0.25, metalness: 0.1 },
       concrete: { style: 'snow', base: '#e9f0f6', accent: '#b9cad9', tile: 3, roughness: 1, metalness: 0 },
       crate: { style: 'crate', base: '#6e5c47', accent: '#3d3124', tile: 2, roughness: 0.85, metalness: 0 },
+      thin: { style: 'crate', base: '#7d6a55', accent: '#4a3c2c', tile: 1.5, roughness: 0.85, metalness: 0 },
       metal: { style: 'metal', base: '#4f6377', accent: '#e8731a', tile: 3, roughness: 0.4, metalness: 0.55 },
     },
     strips: null,
     css: '#9fd0ff',
+    props: { barrel: 0xd2601a, stripe: 0x1a1a1a, sand: 0xc9d4de, wood: 0x6e5c47 },
+    lamp: { color: 0xd8ecff, intensity: 9, indoor: 0xffe6c4, indoorIntensity: 8 },
+    soft: '#f4f8fb',
   },
   neon: {
     sky: { top: 0x03041a, bottom: 0x1a0b3d, sunDir: [0.2, 0.5, -0.8], stars: true },
@@ -84,9 +102,13 @@ export const THEMES: Record<MapId, Theme> = {
       wall: { style: 'neon', base: '#10142b', accent: '#20e0ff', tile: 4, roughness: 0.5, metalness: 0.3, glow: true },
       concrete: { style: 'neon', base: '#171a33', accent: '#ff3fa4', tile: 3, roughness: 0.6, metalness: 0.2, glow: true },
       crate: { style: 'neon', base: '#14122a', accent: '#ffb020', tile: 2, roughness: 0.6, metalness: 0.2, glow: true },
+      thin: { style: 'neon', base: '#0a1430', accent: '#20e0ff', tile: 2, roughness: 0.2, metalness: 0.4, glow: true },
       metal: { style: 'neon', base: '#0e1226', accent: '#60ff70', tile: 3, roughness: 0.4, metalness: 0.5, glow: true },
     },
     strips: [0x20e0ff, 0xff3fa4, 0xffb020, 0x60ff70],
     css: '#ff3fa4',
+    props: { barrel: 0x1b1f3a, stripe: 0xff3fa4, sand: 0x2a2d48, wood: 0x2a2440 },
+    lamp: { color: 0x40d8ff, intensity: 14, indoor: 0xff4fb0, indoorIntensity: 10 },
+    soft: '#1d1640',
   },
 };

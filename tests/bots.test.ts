@@ -178,8 +178,8 @@ describe('domination', () => {
     const flag = r.flags[1]!;
     Object.assign(me, { x: flag.x, z: flag.z, y: 0, protectUntil: Date.now() + 60000 });
     // keep the bot away from the flag
-    Object.assign(botsOf('domr')[0]!, { x: -30, z: -30, protectUntil: Date.now() + 60000 });
-    await sleep(6500);
+    // (bots sprint to the flags now, so put it back every half second)
+    for (let i = 0; i < 13; i++) { Object.assign(botsOf('domr')[0]!, { x: -30, z: -30, protectUntil: Date.now() + 60000 }); await sleep(500); }
     expect(flag.owner).toBe(me.team);
     const mine = r.score[me.team]!;
     expect(mine).toBeGreaterThanOrEqual(1);

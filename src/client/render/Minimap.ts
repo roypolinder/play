@@ -12,6 +12,8 @@ export interface MinimapView {
   time: number;
   /** Domination capture points. */
   flags?: { x: number; z: number; owner: number }[];
+  /** Team ping markers. */
+  marks?: { x: number; z: number; enemy: boolean }[];
 }
 
 const S = 5; // pixels per metre
@@ -98,6 +100,17 @@ export class Minimap {
       c.fillStyle = '#111'; c.font = 'bold 16px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('ABC'[i] ?? '?', cx + x, cy + y + 1);
     });
+
+    // ping markers: diamonds, clamped to the edge
+    for (const mk of view.marks ?? []) {
+      const rx = (mk.x - me.x) * S, rz = (mk.z - me.z) * S;
+      let x = rx * cos - rz * sin, y = rx * sin + rz * cos;
+      const m = Math.max(Math.abs(x), Math.abs(y));
+      if (m > edge) { x = (x / m) * edge; y = (y / m) * edge; }
+      c.fillStyle = mk.enemy ? '#ff4a3a' : '#ffd23a';
+      c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(cx + x, cy + y - 9); c.lineTo(cx + x + 7, cy + y); c.lineTo(cx + x, cy + y + 9); c.lineTo(cx + x - 7, cy + y); c.closePath(); c.fill(); c.stroke();
+    }
 
     // you
     c.fillStyle = '#ffffff';

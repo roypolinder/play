@@ -14,8 +14,21 @@
 <body>
 <canvas id="game"></canvas>
 
+<div id="loading">
+  <div class="ld-box">
+    <div class="brand">CALL OF <span>JEMOEDER</span></div>
+    <div id="ld-title">LOADING</div>
+    <div id="ld-map"></div>
+    <div id="ld-blurb"></div>
+    <div class="ld-bar"><i></i></div>
+    <div id="ld-tip"></div>
+  </div>
+</div>
+
 <div id="hud" class="hidden">
+  <div id="lowhp"></div>
   <div id="vignette"></div>
+  <div id="markers"></div>
   <div id="dmgdir"></div>
   <div id="scope"></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
@@ -43,6 +56,10 @@
     <div id="gren"></div>
   </div>
   <div id="flagbar" class="hidden"></div>
+  <div id="stam" class="hidden"><i></i></div>
+  <div id="replaytag" class="hidden"></div>
+  <div id="hitlog" class="hidden"></div>
+  <div id="endscreen" class="hidden"></div>
   <div id="scoreboard" class="hidden"><div id="sbteams"></div></div>
 </div>
 
@@ -57,10 +74,11 @@
         <button id="nav-class" class="navbtn">CREATE A CLASS</button>
         <button id="nav-friends" class="navbtn">FRIENDS</button>
         <button id="nav-board" class="navbtn">LEADERBOARD</button>
+        <button id="nav-players" class="navbtn hidden">PLAYERS</button>
         <button id="nav-settings" class="navbtn">SETTINGS</button>
         <button id="nav-leave" class="navbtn hidden">LEAVE GAME</button>
       </nav>
-      <p class="keys"><b>WASD</b> move · <b>Space</b> jump · <b>LMB</b> fire · <b>RMB</b> aim · <b>R</b> reload · <b>1/2</b> or wheel switch · <b>C</b> crouch · <b>Q/E</b> lean · <b>G</b> grenade · <b>Tab</b> scores · <b>Enter</b> chat</p>
+      <p class="keys"><b>WASD</b> move · <b>Space</b> jump · <b>LMB</b> fire · <b>RMB</b> aim · <b>R</b> reload · <b>1/2</b> or wheel switch · <b>Shift</b> sprint · <b>C</b> crouch (slide while sprinting) · <b>Space</b> into a ledge: mantle · <b>Q/E</b> lean · <b>G</b> grenade · <b>Z</b> ping · <b>Tab</b> scores · <b>Enter</b> chat · <b>F9</b> hit log</p>
     </div>
 
     <section id="p-home" class="panel home">
@@ -95,6 +113,7 @@
             </div>
             <div id="acct-user" class="hidden">
               <div class="row tight"><span id="lvl">1</span><div class="whobox"><b id="acct-who"></b><span id="rankbadge"></span></div><button id="acct-logout" class="link">Sign out</button></div>
+              <button id="prestige-btn" class="hidden">PRESTIGE</button>
               <div id="xpbar"><div id="xpfill"></div></div>
               <div id="xpnum"></div>
             </div>
@@ -142,15 +161,23 @@
 
     <section id="p-board" class="panel wide hidden"><h2>LEADERBOARD</h2><div id="lbbox"></div></section>
 
+    <section id="p-players" class="panel hidden"><h2>PLAYERS IN THIS MATCH</h2><p class="mode">Mute hides a player's chat and pings (only for you). Reports go to the server admins with the player's recent chat.</p><div id="pl-list"></div></section>
+
     <section id="p-class" class="panel wide hidden"></section>
 
     <section id="p-settings" class="panel hidden">
       <h2>SETTINGS</h2>
+      <div class="lbl">GRAPHICS PRESET</div>
+      <div id="gfxpresets"></div>
+      <div id="gfxnote" class="hint"></div>
       <label>Mouse sensitivity <input id="sens" type="range" min="1" max="20" step="0.5"></label>
       <label>Field of view <input id="fov" type="range" min="70" max="110" step="1"></label>
       <label>Render scale <input id="scale" type="range" min="40" max="100" step="5"></label>
       <label>Volume <input id="vol" type="range" min="0" max="100" step="1"></label>
       <label class="chk"><input id="shadows" type="checkbox"> Shadows (turn off if laggy)</label>
+      <h2 class="spaced">SERVER / REGION</h2>
+      <p class="mode">Connected to <b id="srvcur">…</b>. Pick the region with the lowest ping. Each region has its own accounts.</p>
+      <div id="srvlist"></div>
     </section>
   </div>
 </div>

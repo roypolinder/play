@@ -9,10 +9,10 @@ export function buildDustbowl() {
   m.block(0, 0, 2, 2, 2.6, 1.2, 'concrete');
 
   // Four huts around the plaza (doors face the plaza so they are easy to flank)
-  m.building(-24, -20, 14, 12, 3.6, 'wall', 'concrete', ['e', 's'], 'w');
-  m.building(24, -20, 14, 12, 3.6, 'wall', 'concrete', ['w', 's'], 'e');
-  m.building(-24, 20, 14, 12, 3.6, 'wall', 'concrete', ['e', 'n'], 'w');
-  m.building(24, 20, 14, 12, 3.6, 'wall', 'concrete', ['w', 'n'], 'e');
+  m.building(-24, -20, 14, 12, 3.6, 'wall', 'concrete', ['e', 's'], 'w', ['n', 'e']);
+  m.building(24, -20, 14, 12, 3.6, 'wall', 'concrete', ['w', 's'], 'e', ['n', 'w']);
+  m.building(-24, 20, 14, 12, 3.6, 'wall', 'concrete', ['e', 'n'], 'w', ['s', 'e']);
+  m.building(24, 20, 14, 12, 3.6, 'wall', 'concrete', ['w', 'n'], 'e', ['s', 'w']);
 
   // Market stalls (low cover) north and south of the plaza
   for (const sz of [-1, 1]) {
@@ -36,6 +36,15 @@ export function buildDustbowl() {
 
   // Scattered cover
   for (const [x, z] of [[-38, -34], [38, -34], [-38, 34], [38, 34], [-14, -36], [14, 36], [-14, 36], [14, -36]] as const) m.block(x, z, 2.4, 2.4, 1.2, 0, 'crate');
+
+  // Props: sandbag nests, barrels by the stalls, wooden stall fences, street lamps
+  m.prop('sandbags', -24, -31).prop('sandbags', 24, 31).prop('sandbags', -31, 10, 1).prop('sandbags', 31, -10, 1);
+  for (const [x, z] of [[-7, -16], [7, 16], [-15, 0.5], [15, -0.5], [-38, 27], [38, -27]] as const) m.prop('barrel', x, z);
+  m.fence(-11, -9, -6, -9).fence(6, 9, 11, 9).fence(-30, 0, -30, 5).fence(30, -5, 30, 0);
+  m.prop('pallets', -18, 36).prop('pallets', 18, -36).prop('tires', -30, -37).prop('tires', 30, 37);
+  for (const [x, z] of [[-9, 0], [9, 0], [0, -28], [0, 28]] as const) m.prop('lamp', x, z);
+  // Soft sand drifts muffle footsteps
+  m.soft(-38, -24, 7, 8).soft(38, 24, 7, 8).soft(0, -34, 10, 5).soft(0, 34, 10, 5);
 
   for (const [x, z] of [[-43, -43], [43, -43], [-43, 43], [43, 43], [0, -43], [0, 43], [-43, 0], [43, 0], [-34, -2], [34, 2]] as const) m.spawn(x, z);
   return m.build('dustbowl', 'Dustbowl', 'Desert town. Climbable huts around a sunny plaza.');

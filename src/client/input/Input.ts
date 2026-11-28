@@ -9,6 +9,12 @@ export interface InputEvents {
   streak: undefined;
   chat: undefined;
   scoreboard: boolean;
+  /** Ping marker (Z / middle mouse). */
+  mark: undefined;
+  /** Toggle the server hit-confirmation overlay (F9). */
+  debug: undefined;
+  /** Next spectator target / skip kill cam (Space or click while dead). */
+  next: undefined;
 }
 
 /** Largest mouse movement (px) accepted in one event; anything bigger is a driver/browser glitch. */
@@ -36,6 +42,8 @@ export class Input {
   touchJump = false;
   /** Touch crouch button (toggle). */
   touchCrouch = false;
+  /** Touch sprint toggle. */
+  touchSprint = false;
   private dx = 0;
   private dy = 0;
   private lookIgnoreUntil = 0;
@@ -73,7 +81,8 @@ export class Input {
     document.addEventListener('mousemove', (e) => this.onMouseMove(e));
     document.addEventListener('mousedown', (e) => {
       if (!this.locked || this.typing) return;
-      if (e.button === 0) { this.fireHeld = true; this.fireEdge = true; }
+      if (e.button === 0) { this.fireHeld = true; this.fireEdge = true; this.events.emit('next', undefined); }
+      if (e.button === 1) { e.preventDefault(); this.events.emit('mark', undefined); }
       if (e.button === 2) this.adsHeld = true;
     });
     document.addEventListener('mouseup', (e) => {
@@ -101,13 +110,16 @@ export class Input {
     if (e.code === 'KeyR') this.events.emit('reload', undefined);
     if (e.code === 'KeyG') this.events.emit('grenade', undefined);
     if (e.code === 'KeyX') this.events.emit('streak', undefined);
+    if (e.code === 'KeyZ') this.events.emit('mark', undefined);
+    if (e.code === 'F9') { e.preventDefault(); this.events.emit('debug', undefined); }
+    if (e.code === 'Space') this.events.emit('next', undefined);
     if (e.code === 'Digit1') this.events.emit('slot', 0);
     if (e.code === 'Digit2') this.events.emit('slot', 1);
   }
 
   private releaseAll(): void {
     this.keys.clear(); this.fireHeld = false; this.adsHeld = false;
-    this.touchMove.f = this.touchMove.s = 0; this.touchJump = false; this.touchCrouch = false;
+    this.touchMove.f = this.touchMove.s = 0; this.touchJump = false; this.touchCrouch = false; this.touchSprint = false;
   }
 
   /** Desktop: capture the mouse. Touch: start "playing" (shows the on-screen controls). */
@@ -136,6 +148,11 @@ export class Input {
   }
   /** Crouch: hold C (or the touch toggle). */
   get crouch(): boolean { return this.active && (this.touchMode ? this.touchCrouch : this.keys.has('KeyC')); }
+  /** Sprint: hold Shift (touch: push the stick far forward, or the sprint toggle). */
+  get sprint(): boolean {
+    if (!this.active) return false;
+    return this.touchMode ? this.touchSprint || this.touchMove.f > 0.95 : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
   /** Lean: hold Q (left) / E (right). */
   get lean(): -1 | 0 | 1 { return !this.active ? 0 : ((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0)) as -1 | 0 | 1; }
   get jump(): boolean { return this.active && (this.touchMode ? this.touchJump : this.keys.has('Space')); }

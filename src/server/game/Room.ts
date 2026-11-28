@@ -7,6 +7,11 @@ import { MAPS, type MapDef, type MapId } from '@shared/maps';
 import type { RoomSettings } from '@shared/lobby';
 import { flagPoints } from '@shared/flags';
 import type { Player } from './Player';
+import { Recorder } from './systems/replay';
+import type { ReplayClip } from '@shared/protocol';
+
+/** Something bots can hear: a shot, an explosion, footsteps. */
+export interface Noise { x: number; z: number; t: number; team: number; r: number; id: number }
 
 export interface ServerGrenade extends GrenadeState { id: number; owner: number; team: TeamId; born: number }
 
@@ -35,6 +40,13 @@ export class Room {
 
   map: MapDef;
   private mapIndex = 0;
+  /** Recent positions/shots for kill cams and the play of the game. */
+  readonly rec = new Recorder();
+  /** Recent sounds (bots react to them). */
+  noises: Noise[] = [];
+  /** Best highlight of the round so far (pending = waiting for the clip to be cut). */
+  potg: { score: number; name: string; title: string; clip: ReplayClip } | null = null;
+  potgPending: { score: number; at: number } | null = null;
 
   /** True when the room cycles through several maps. */
   get rotating(): boolean { return this.rotation.length > 1; }
@@ -74,8 +86,18 @@ export class Room {
     for (const s of due) s.run();
   }
 
+  /** Remember a sound for the bots (radius in metres). */
+  noise(p: { x: number; z: number; team: number; id: number }, now: number, r: number): void {
+    this.noises.push({ x: p.x, z: p.z, t: now, team: p.team, r, id: p.id });
+    if (this.noises.length > 64) this.noises.splice(0, this.noises.length - 64);
+  }
+
   resetRound(): void {
     this.score = [0, 0];
+    this.noises = [];
+    this.potg = null;
+    this.potgPending = null;
+    this.rec.clear();
     this.uavUntil = [0, 0];
     this.jamUntil = [0, 0];
     this.grenades = [];

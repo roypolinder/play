@@ -1,5 +1,5 @@
 import { tierFor } from '@shared/ranks';
-import { levelFor, levelProgress, xpForLevel, MAX_LEVEL } from '@shared/progression';
+import { levelFor, levelProgress, xpForLevel, MAX_LEVEL, MAX_PRESTIGE } from '@shared/progression';
 import type { Account } from '../net/Account';
 import { $, show } from './dom';
 
@@ -28,6 +28,11 @@ export class AccountPanel {
     const verified = new URLSearchParams(location.search).get('verified');
     if (verified) { open('login'); this.msg(verified === '1' ? 'Email confirmed! You can sign in now.' : 'That confirmation link is invalid or expired. Register again or press "Resend confirmation email".', verified !== '1'); history.replaceState(null, '', location.pathname); }
     $('acct-logout').onclick = () => void account.logout();
+    $('prestige-btn').onclick = async () => {
+      if (!confirm('Prestige: your level goes back to 1 (gear relocks) and you get a prestige badge, the Elite Operator outfit and Diamond camo progress. Weapon levels and camos are kept. Continue?')) return;
+      const err = await account.prestige();
+      if (err) this.msg(err, true);
+    };
     for (const i of [name, pass, email]) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') void go(this.mode); });
     account.events.on('change', () => this.render());
     this.render();
@@ -67,6 +72,8 @@ export class AccountPanel {
     const lvl = levelFor(p.xp);
     $('lvl').textContent = String(lvl);
     $('acct-who').textContent = p.name;
+    if (p.prestige) $('acct-who').appendChild(Object.assign(document.createElement('span'), { className: 'pbadge', textContent: `P${p.prestige}` }));
+    show($('prestige-btn'), lvl >= MAX_LEVEL && p.prestige < MAX_PRESTIGE);
     $('xpnum').textContent = lvl >= MAX_LEVEL ? `${p.xp} XP · MAX` : `${p.xp - xpForLevel(lvl)} / ${xpForLevel(lvl + 1) - xpForLevel(lvl)} XP to level ${lvl + 1}  ·  ${p.wins}W ${p.losses}L  ·  ${p.kills}K ${p.deaths}D`;
     const tier = tierFor(p.mmr), badge = $('rankbadge');
     badge.textContent = p.rankedGames > 0 ? `${tier.name.toUpperCase()} ${p.mmr}` : 'UNRANKED';

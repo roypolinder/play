@@ -23,6 +23,15 @@ import { sendSnapshots } from './systems/snapshot';
 import { balanceBots, freeSlotFor, humans, tickBots } from './systems/bots';
 import { forfeit } from './systems/ranked';
 import { scoreTarget, tickFlags } from './systems/flags';
+import { cosmeticUnlocked, isCosmeticId } from '@shared/cosmetics';
+import { castMap, eyePos, lookDir } from '@shared/sim';
+import { clamp, r2 } from '@shared/math';
+import { hitZones } from './systems/combat';
+
+/** Where reports go (set by the server; null = only the console). */
+export type ReportSink = (line: Record<string, unknown>) => void;
+const MARK_MS = 1200;
+const MARK_RANGE = 120;
 
 function cleanName(s: string): string {
   const out = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
@@ -32,6 +41,9 @@ function cleanName(s: string): string {
 export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
+
+  /** Player reports are written here. */
+  reportSink: ReportSink | null = null;
 
   constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll' | 'rejoinGraceMs'>, readonly accounts: AccountStore | null = null, readonly ac: AntiCheat | null = null) {
     this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts, ac);
@@ -115,18 +127,66 @@ export class GameServer {
         p.lastActive = now;
         // eslint-disable-next-line no-control-regex
         const m = msg.m.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100);
-        if (m) p.room.broadcast({ t: 'chat', id: p.id, m });
+        if (m) {
+          p.room.broadcast({ t: 'chat', id: p.id, m });
+          p.chatLog.push(m);
+          if (p.chatLog.length > 8) p.chatLog.shift();
+        }
         break;
       }
+      case 'mark': this.mark(p, msg.yaw, msg.pitch, now); break;
+      case 'report': this.report(p, msg.id, msg.r, now); break;
+      case 'dbg': p.dbg = msg.on === 1; break;
       case 'join': break; // already joined
     }
   }
 
-  /** Sanitise a class and drop everything this player has not unlocked yet. */
+  /** Sanitise a class and drop everything this player has not unlocked yet (level, weapon level, camo challenges). */
   private allowed(account: string | null, raw: unknown): Loadout {
     const l = sanitizeLoadout(raw);
     if (this.cfg.unlockAll) return l;
-    return applyUnlocks(l, account ? (this.accounts?.levelOf(account) ?? 1) : 1);
+    if (!account || !this.accounts) return applyUnlocks(l, 1);
+    return applyUnlocks(l, this.accounts.levelOf(account), this.accounts.weaponProgress(account), this.accounts.prestigeOf(account));
+  }
+
+  /**
+   * Ping marker: the server casts the ray itself (so nobody can mark a spot they can't see) and tells the team.
+   * If an enemy is right under the crosshair, the marker sticks to them.
+   */
+  private mark(p: Player, yaw: number, pitch: number, now: number): void {
+    if (!p.alive || now - p.lastMark < MARK_MS || !Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
+    p.lastMark = now;
+    p.lastActive = now;
+    const room = p.room;
+    const [ox, oy, oz] = eyePos(p, p.yaw, room.map);
+    const [dx, dy, dz] = lookDir(yaw, clamp(pitch, -1.55, 1.55));
+    let t = castMap(room.map, ox, oy, oz, dx, dy, dz, MARK_RANGE);
+    let enemy = 0;
+    for (const q of room.players.values()) {
+      if (!q.alive || q.team === p.team) continue;
+      const h = hitZones(q, q, ox, oy, oz, dx, dy, dz);
+      if (h && h.t < t) { t = h.t; enemy = q.id; }
+    }
+    if (t >= MARK_RANGE && !enemy) return;
+    const msg = JSON.stringify({ t: 'mark', by: p.id, x: r2(ox + dx * t), y: r2(oy + dy * t), z: r2(oz + dz * t), e: enemy });
+    for (const q of room.players.values()) if (q.team === p.team) q.send(msg);
+  }
+
+  /** Report a player: written to the reports log (with their recent chat), one report per target, rate limited. */
+  private report(p: Player, id: number, reason: 'cheat' | 'abuse' | 'grief', now: number): void {
+    const target = p.room.players.get(id);
+    if (!target || target === p || target.isBot) return;
+    const key = target.account ?? target.name;
+    if (p.reported.has(key) || now - p.lastReport < 10_000) { p.send({ t: 'sys', m: 'You already reported that player (or are reporting too fast).' }); return; }
+    p.reported.add(key);
+    p.lastReport = now;
+    const line = {
+      at: new Date(now).toISOString(), room: p.room.name, reason,
+      reporter: p.name, reporterAccount: p.account, target: target.name, targetAccount: target.account, targetIp: target.session.ip,
+      targetKills: target.kills, targetDeaths: target.deaths, anticheatScore: Math.round(target.ac.score * 10) / 10, recentChat: target.chatLog.slice(-5),
+    };
+    if (this.reportSink) this.reportSink(line); else console.log('[callofjemoeder] report', JSON.stringify(line));
+    p.send({ t: 'sys', m: `Thanks, your report about ${target.name} was sent.` });
   }
 
   /** Ranked matchmaking: a waiting ranked room with a similar rating, or a fresh code to open a new one. */
@@ -142,6 +202,17 @@ export class GameServer {
     }
     if (best) return { room: best.name, isNew: false };
     return { room: 'r' + Math.random().toString(36).slice(2, 8), isNew: true };
+  }
+
+  /** Cosmetic (must be unlocked; signed-in players also save their choice), prestige and weapon progress. */
+  private applyAppearance(p: Player, cos: unknown): void {
+    const acc = this.accounts, key = p.account;
+    if (key && acc) {
+      if (isCosmeticId(cos)) acc.setCosmetic(key, cos);
+      p.cos = acc.cosmeticOf(key);
+      p.prestige = acc.prestigeOf(key);
+      p.wprog = acc.weaponProgress(key);
+    } else p.cos = isCosmeticId(cos) && (this.cfg.unlockAll || cosmeticUnlocked(cos, 1, 0)) ? cos : 'standard';
   }
 
   /** Same client coming back after a dropped connection: take the held slot back. */
@@ -192,6 +263,7 @@ export class GameServer {
     const name = key ? (this.accounts?.displayName(key) ?? cleanName(msg.name)) : cleanName(msg.name);
     const p = new Player(room.nextId++, session, room, name, pickTeam(room), this.allowed(key, msg.loadout));
     p.account = key;
+    this.applyAppearance(p, msg.cos);
     session.player = p;
     room.players.set(p.id, p);
     this.welcome(room, p);

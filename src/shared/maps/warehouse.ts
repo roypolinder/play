@@ -43,6 +43,16 @@ export function buildWarehouse() {
   m.block(-24, 16, 2, 2, 1.2, 0, 'crate');
   m.block(24, -16, 2, 2, 1.2, 0, 'crate');
 
+  // Props: barrel clusters, concrete barriers, pallets, lamps
+  for (const [x, z] of [[-13, -3], [-12.1, -3.8], [-13.2, -4.1], [13, 3], [12.1, 3.8], [13.2, 4.1], [-27, -33], [27, 33]] as const) m.prop('barrel', x, z);
+  m.prop('jersey', 0, -25).prop('jersey', -29, 12, 1).prop('jersey', 29, -12, 1);
+  m.prop('pallets', -31, -18).prop('pallets', 31, 18).prop('tires', -6, 27).prop('tires', 20, -27);
+  for (const [x, z] of [[-20, 0], [20, 0], [-14, 31], [14, -31]] as const) m.prop('lamp', x, z);
+  // Thin plywood fences: cover you can be shot through
+  m.fence(-7, -20, -1.5, -20).fence(1.5, -20, 7, -20).fence(-7, 20, -1.5, 20).fence(1.5, 20, 7, 20);
+  // Rubber mats around the centre block muffle footsteps
+  m.soft(0, -9, 12, 5).soft(0, 9, 12, 5);
+
   for (const [x, z] of [[35, 35], [-35, 35], [35, -35], [-35, -35], [0, 35], [0, -35], [35, 14], [-35, 14], [35, -14], [-35, -14]] as const) m.spawn(x, z);
   return m.build('warehouse', 'Warehouse', 'Industrial arena. Bunkers, crates, a stepped central block.');
 }

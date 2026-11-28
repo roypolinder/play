@@ -27,6 +27,8 @@ export interface Blast { x: number; y: number; z: number; owner: number; team: T
 /** Explosion damage in a radius: line-of-sight checked, flak-aware, no friendly fire (self damage allowed). */
 export function detonate(room: Room, b: Blast, now: number): void {
   room.broadcast({ t: 'boom', id: b.id, x: r2(b.x), y: r2(b.y), z: r2(b.z) });
+  room.rec.boom(now, b.x, b.y, b.z);
+  room.noises.push({ x: b.x, z: b.z, t: now, team: b.team, r: 60, id: b.owner });
   const owner = room.players.get(b.owner) ?? null;
   for (const q of [...room.players.values()]) {
     if (!q.alive || now < q.protectUntil) continue;
@@ -44,8 +46,11 @@ export function detonate(room: Room, b: Blast, now: number): void {
     q.hp -= d;
     q.lastHurt = now;
     q.send({ t: 'dmg', a: b.owner, hp: Math.max(0, Math.ceil(q.hp)), d });
-    if (owner && q.id !== owner.id) owner.send({ t: 'hit', d, h: 0, k: q.hp <= 0 ? 1 : 0 });
-    if (q.hp <= 0) killPlayer(room, q.id === b.owner ? null : owner, q, false, b.weapon);
+    if (owner && q.id !== owner.id) { owner.send({ t: 'hit', d, h: 0, k: q.hp <= 0 ? 1 : 0 }); owner.rs.dmg += d; }
+    if (q.hp <= 0) {
+      if (owner && q.id !== owner.id) owner.rs.boom++;
+      killPlayer(room, q.id === b.owner ? null : owner, q, false, b.weapon, dist);
+    }
   }
 }
 

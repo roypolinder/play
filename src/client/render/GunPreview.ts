@@ -1,3 +1,4 @@
+import type { CamoId } from '@shared/weaponxp';
 import * as THREE from 'three';
 import type { AttachmentId } from '@shared/attachments';
 import type { WeaponId } from '@shared/weapons';
@@ -27,13 +28,13 @@ function setup(): THREE.WebGLRenderer | null {
 }
 
 /** Side view of a weapon, `w`x`h` px, or '' when WebGL is unavailable. */
-export function gunPicture(id: WeaponId, att: readonly AttachmentId[] = [], w = 320, h = 140): string {
-  const key = `${id}|${[...att].sort().join(',')}|${w}x${h}`;
+export function gunPicture(id: WeaponId, att: readonly AttachmentId[] = [], w = 320, h = 140, camo: CamoId = 'none'): string {
+  const key = `${id}|${[...att].sort().join(',')}|${w}x${h}|${camo}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const r = setup();
   if (!r) return '';
-  const gun = buildGun(id, att);
+  const gun = buildGun(id, att, camo);
   const g = gun.group;
   g.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = false; });
   scene.add(g);

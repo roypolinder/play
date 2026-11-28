@@ -2,7 +2,6 @@
 import type { ClientMsg } from '@shared/protocol';
 import { DT } from '@shared/constants';
 import { lookDir } from '@shared/sim';
-import { TEAMS } from '@shared/teams';
 import { DEFAULT_MAP, MAPS, type MapId } from '@shared/maps';
 import { Settings } from './core/Settings';
 import { Roster } from './core/Roster';
@@ -18,7 +17,6 @@ import { RemotePlayers } from './entities/RemotePlayers';
 import { Grenades } from './entities/Grenades';
 import { GameRenderer } from './render/Renderer';
 import { World } from './render/World';
-import { Effects } from './render/Effects';
 import { CameraRig } from './render/CameraRig';
 import { Viewmodel } from './render/Viewmodel';
 import { THEMES } from './render/themes';
@@ -44,6 +42,20 @@ import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
 import { $ } from './ui/dom';
+import { Effects, EFFECTS_QUALITY } from './render/Effects';
+import { ReplayPlayer } from './render/Replay';
+import { Markers } from './ui/Markers';
+import { HitLog } from './ui/HitLog';
+import { EndScreen } from './ui/EndScreen';
+import { PlayersPanel } from './ui/PlayersPanel';
+import { Loading } from './ui/Loading';
+import { ServerPicker } from './ui/ServerPicker';
+import { isSoft } from '@shared/sim';
+import type { ReplayClip, ServerMsgOf } from '@shared/protocol';
+import { CAMO_IDS, CAMOS, camoUnlocked, wlevelFor } from '@shared/weaponxp';
+import { WEAPONS, WEAPON_IDS } from '@shared/weapons';
+import { MAX_PRESTIGE } from '@shared/progression';
+import { isCosmeticId } from '@shared/cosmetics';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
@@ -54,7 +66,7 @@ export class Game {
   private readonly clock = new ClockSync();
   private readonly sound = new Sound();
   private readonly renderer = new GameRenderer($<HTMLCanvasElement>('game'));
-  private readonly world = new World(this.settings.data.shadows);
+  private readonly world = new World({ shadows: this.settings.data.shadows, shadowRes: this.settings.data.shadowRes, lights: this.settings.data.lights });
   private readonly camera = new CameraRig();
   private readonly fx = new Effects(this.world.scene);
   private readonly view = new Viewmodel();
@@ -73,6 +85,12 @@ export class Game {
   private readonly classes = new ClassEditor($('p-class'));
   private readonly account = new Account();
   private readonly mapPicker = new MapPicker();
+  private readonly replay = new ReplayPlayer(this.world.scene, this.fx, this.sound, () => this.arena.map);
+  private readonly markers = new Markers(this.roster);
+  private readonly hitlog = new HitLog(this.net);
+  private readonly endScreen = new EndScreen(this.roster);
+  private readonly players = new PlayersPanel(this.roster, this.net);
+  private readonly loading = new Loading();
   private touch: TouchControls | null = null;
   private readonly screens: Screens;
   private readonly loop = new Loop(DT, { fixed: () => this.fixed(), frame: (dt) => this.frame(dt) });
@@ -99,6 +117,15 @@ export class Game {
   private mapLoaded = false;
   private lastSnapAt = 0;
   private ping = 0;
+  /** Kill cam clip for the current death (null when none / already shown), and who we spectate after it. */
+  private killcam: ReplayClip | null = null;
+  private killcamDone = false;
+  private spectating = 0;
+  private heartbeatT = 0;
+  private sprintFov = 0;
+  private wasOutOfBreath = false;
+  private waitingFirstSnap = false;
+  private lastOver: { m: ServerMsgOf<'over'>; sum: string } | null = null;
 
   constructor() {
     const s = this.settings;
@@ -130,6 +157,9 @@ export class Game {
     this.scheduleRoomCheck();
     s.changes.on('scale', () => this.applySettings());
     s.changes.on('shadows', () => this.applySettings());
+    s.changes.on('gfx', () => this.applySettings());
+    new ServerPicker();
+    this.chat.isMuted = (id) => this.players.isMuted(id);
     s.changes.on('vol', (v) => this.sound.setVolume(v / 100));
     window.addEventListener('resize', () => this.applySettings());
 
@@ -145,6 +175,9 @@ export class Game {
       if (this.local.alive && this.local.ready.includes('airstrike')) this.net.send({ t: 'use', yaw: this.local.yaw, pitch: this.local.pitch });
     });
     this.input.events.on('scoreboard', (down) => this.scoreboard.show(down));
+    this.input.events.on('mark', () => { if (this.local.alive && this.net.connected) this.net.send({ t: 'mark', yaw: this.local.yaw, pitch: this.local.pitch }); });
+    this.input.events.on('debug', () => { if (this.net.connected) this.hitlog.toggle(); });
+    this.input.events.on('next', () => this.nextSpectate());
 
     new Friends(this.account, (room) => this.join($<HTMLInputElement>('name').value, room));
     new AccountPanel(this.account, () => this.pullAccountClasses());
@@ -152,6 +185,7 @@ export class Game {
     void fetch('/api/info').then((r) => r.json()).then((i: { unlockAll: boolean }) => { this.unlockAll = i.unlockAll; this.syncLevel(); }).catch(() => {});
     this.syncLevel();
     void this.account.restore().then(() => this.pullAccountClasses());
+    this.classes.onCosmetic = (id) => { this.settings.set('cos', id); void this.account.saveCosmetic(id); };
     this.classes.onChange((l) => {
       if (this.account.profile) void this.account.saveClasses(this.classes.all);
       if (!this.net.connected) return;
@@ -160,9 +194,17 @@ export class Game {
     });
 
     this.registerNetwork();
-    registerFeedback({ net: this.net, roster: this.roster, local: this.local, remotes: this.remotes, grenades: this.grenades, fx: this.fx, sound: this.sound, hud: this.hud, camera: this.camera });
+    registerFeedback({
+      net: this.net, roster: this.roster, local: this.local, remotes: this.remotes, grenades: this.grenades, fx: this.fx, sound: this.sound, hud: this.hud, camera: this.camera, arena: this.arena,
+      onMark: (m) => {
+        if (this.players.isMuted(m.by)) return;
+        this.markers.add(m);
+        this.sound.ping(m.e > 0);
+      },
+    });
     this.screens.open(false);
     this.loop.start();
+    requestAnimationFrame(() => requestAnimationFrame(() => this.loading.hide(250)));
     // read-only hook for automated browser smoke tests
     (window as unknown as { __coj: unknown }).__coj = {
       state: () => ({
@@ -180,6 +222,7 @@ export class Game {
     this.settings.set('name', name);
     this.lastError = '';
     this.screens.error('Connecting…', false);
+    this.loading.show('CONNECTING');
     this.sound.init();
     if (this.input.touchMode) {
       void document.documentElement.requestFullscreen?.().catch(() => {});
@@ -194,8 +237,8 @@ export class Game {
       clearTimeout(timer);
       if (info?.exists) this.mapPicker.setRoom(info, room);
       this.reconnectTries = 0; this.reconnecting = false; this.rejoinToken = '';
-      this.lastJoin = { t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value };
-      this.net.open({ t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
+      this.lastJoin = { t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value, cos: this.settings.data.cos };
+      this.net.open(this.lastJoin);
     });
   }
 
@@ -215,6 +258,15 @@ export class Game {
     this.scoreboard.pin(false);
     this.hud.banner('');
     this.hud.visible(false);
+    this.replay.stop();
+    this.endScreen.hide();
+    this.markers.clear();
+    this.fx.clearWorld();
+    this.hud.setReplayLabel('');
+    this.hud.setLowHealth(0);
+    this.killcam = null;
+    this.spectating = 0;
+    this.lastOver = null;
   }
 
   private registerNetwork(): void {
@@ -224,7 +276,9 @@ export class Game {
       this.reconnecting = false; this.reconnectTries = 0;
       this.endSession();
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
-      for (const p of m.players) this.roster.players.set(p.id, p);
+      for (const p of m.players) this.roster.players.set(p.id, { ...p, cos: 'standard', camo: 'none', prestige: 0 });
+      this.loading.show('DEPLOYING', m.map);
+      this.waitingFirstSnap = true;
       this.loadMap(m.map);
       this.setFlags(m.flags);
       if (m.waiting) this.hud.banner('WAITING FOR PLAYERS<small>Share the room code or invite link</small>');
@@ -237,6 +291,11 @@ export class Game {
     net.on('respawn', (m) => {
       this.local.applyRespawn(m);
       this.weapons.onRespawn();
+      this.replay.stop();
+      this.killcam = null;
+      this.killcamDone = false;
+      this.spectating = 0;
+      this.hud.setReplayLabel('');
       this.hud.banner('');
       this.hud.clearDamageFlash();
       this.hud.refreshSlots();
@@ -254,11 +313,24 @@ export class Game {
       this.local.ready = m.me.rd;
       this.ping = m.me.rtt;
       this.lastSnapAt = now;
+      if (this.waitingFirstSnap) { this.waitingFirstSnap = false; this.loading.hide(400); }
     });
+    net.on('cam', (m) => { if (!this.local.alive) { this.killcam = m.clip; this.killcamDone = false; } });
+    net.on('potg', (m) => {
+      if (!this.roundOver) return;
+      this.endScreen.hide();
+      this.replay.start(m.clip, `<b>PLAY OF THE GAME</b><small>${esc(m.title)} · ${esc(m.name)}</small>`, {
+        onEnd: () => { if (this.lastOver && this.roundOver) this.endScreen.show(this.lastOver.m, this.lastOver.sum); },
+      });
+    });
+    net.on('wprog', (m) => this.onWeaponProgress(m));
     net.on('board', () => this.remotes.prune());
     net.on('dead', (m) => {
       this.killerId = m.by;
       this.local.alive = false;
+      this.killcam = null;
+      this.killcamDone = false;
+      this.spectating = 0;
       this.deathAt = performance.now();
       this.respawnMs = m.ms;
       this.input.clearHeld();
@@ -269,15 +341,28 @@ export class Game {
       this.roundOver = true;
       this.input.clearHeld();
       const sum = [m.mvp ? `MVP ${esc(m.mvp)} · ${m.mvpKills} kills` : '', this.matchXp ? `+${this.matchXp} XP` : ''].filter(Boolean).join('  ·  ');
-      this.hud.banner(`<span style="color:${TEAMS[m.team].css}">${TEAMS[m.team].name} WIN!</span><small>Next round starting…</small><span class="sum" id="sum">${sum}</span>`);
+      this.hud.banner('');
       this.matchXp = 0;
-      setTimeout(() => { if (this.rankDelta !== null) { const s = document.getElementById('sum'); if (s) s.textContent += `  ·  RANK ${this.rankDelta >= 0 ? '+' : ''}${this.rankDelta}`; this.rankDelta = null; } }, 400);
-      this.scoreboard.pin(true);
+      this.replay.stop();
+      this.lastOver = { m, sum };
+      this.endScreen.show(m, sum);
+      setTimeout(() => {
+        if (this.rankDelta === null || !this.lastOver) return;
+        this.lastOver.sum += `  ·  RANK ${this.rankDelta >= 0 ? '+' : ''}${this.rankDelta}`;
+        this.rankDelta = null;
+        if (!this.replay.active) this.endScreen.show(this.lastOver.m, this.lastOver.sum);
+      }, 400);
     });
     net.on('newround', (m) => {
       this.roundOver = false; this.hud.banner(''); this.scoreboard.pin(false); this.grenades.clear();
+      this.replay.stop(); this.endScreen.hide(); this.hud.setReplayLabel(''); this.lastOver = null; this.markers.clear();
       this.setFlags(m.flags);
-      if (m.map !== this.arena.map.id) { this.loadMap(m.map); this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500); }
+      if (m.map !== this.arena.map.id) {
+        this.loading.show('NEXT MAP', m.map);
+        this.waitingFirstSnap = true;
+        this.loadMap(m.map);
+        this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500);
+      }
     });
     net.on('err', (m) => { this.lastError = m.m; });
     net.on('flags', (m) => this.flagsView.apply(m.f));
@@ -298,6 +383,7 @@ export class Game {
         return;
       }
       this.reconnecting = false;
+      this.loading.hide();
       this.endSession();
       this.input.exitLock();
       this.screens.open(false, this.lastError || (wasOpen ? 'Disconnected from server.' : 'Could not connect to the server.'));
@@ -311,10 +397,14 @@ export class Game {
 
   /** Everything unlocked on this server, or the account's level (guests are level 1). */
   private syncLevel(): void {
-    const lvl = this.unlockAll ? MAX_LEVEL : (this.account.profile?.level ?? 1);
+    const p = this.account.profile;
+    const lvl = this.unlockAll ? MAX_LEVEL : (p?.level ?? 1);
     if (this.lastLevel && lvl > this.lastLevel && this.net.connected) this.hud.notice(`LEVEL UP! ${lvl}: new gear unlocked`, 4000);
     this.lastLevel = lvl;
-    this.classes.setLevel(lvl);
+    const all = Object.fromEntries(WEAPON_IDS.map((w) => [w, { xp: 1e9, kills: 1e6, heads: 1e6, longs: 1e6 }]));
+    this.classes.setLevel(lvl, this.unlockAll ? all : (p?.weapons ?? {}), this.unlockAll ? MAX_PRESTIGE : (p?.prestige ?? 0));
+    if (p && isCosmeticId(p.cosmetic) && p.cosmetic !== this.settings.data.cos) this.settings.set('cos', p.cosmetic);
+    this.classes.setCosmetic(isCosmeticId(this.settings.data.cos) ? this.settings.data.cos : 'standard');
   }
 
   private async playRanked(): Promise<void> {
@@ -341,10 +431,35 @@ export class Game {
     else void this.account.saveClasses(this.classes.all);
   }
 
+  /** Weapon XP from a kill: announce weapon level-ups and newly unlocked camos. */
+  private onWeaponProgress(m: ServerMsgOf<'wprog'>): void {
+    const p = this.account.profile;
+    const before = p?.weapons[m.w] ?? { xp: 0, kills: 0, heads: 0, longs: 0 };
+    const after = { xp: m.xp, kills: m.kills, heads: m.heads, longs: m.longs };
+    this.account.setWeapon(m.w, after);
+    const prestige = p?.prestige ?? 0;
+    const name = WEAPONS[m.w].name.toUpperCase();
+    const lv0 = wlevelFor(before.xp), lv1 = wlevelFor(after.xp);
+    const camos = CAMO_IDS.filter((c) => !camoUnlocked(c, before, prestige) && camoUnlocked(c, after, prestige));
+    if (camos.length) this.hud.notice(`${name}: ${CAMOS[camos[0]!].name.toUpperCase()} CAMO UNLOCKED`, 4000);
+    else if (lv1 > lv0) this.hud.notice(`${name} LEVEL ${lv1}`, 3000);
+  }
+
+  /** While dead: skip the kill cam, or switch to the next teammate to spectate. */
+  private nextSpectate(): void {
+    if (this.local.alive || !this.net.connected || this.roundOver) return;
+    if (this.replay.active) { this.killcamDone = true; this.replay.stop(); return; }
+    const mates = [...this.remotes].filter((r) => r.team === this.roster.myTeam && r.alive && !r.culled).sort((a, b) => a.id - b.id);
+    if (!mates.length) { this.spectating = 0; return; }
+    const i = mates.findIndex((r) => r.id === this.spectating);
+    this.spectating = (mates[(i + 1) % mates.length] as { id: number }).id;
+  }
+
   private applySettings(): void {
     const d = this.settings.data;
-    this.renderer.setScale(d.scale);
-    this.world.setShadows(d.shadows);
+    this.renderer.setScale(d.scale, d.fx === 'ultra' ? 2 : 1.5);
+    this.world.setQuality({ shadows: d.shadows, shadowRes: d.shadowRes, lights: d.lights });
+    this.fx.q = EFFECTS_QUALITY[d.fx];
     this.remotes.setShadows(d.shadows);
     this.sound.setVolume(d.vol / 100);
     this.camera.setAspect(this.renderer.aspect);
@@ -356,6 +471,7 @@ export class Game {
     if (this.arena.map.id === id && this.mapLoaded) return;
     this.mapLoaded = true;
     this.arena.map = MAPS[id];
+    this.fx.clearWorld();
     this.world.load(MAPS[id], THEMES[id]);
     this.minimap.setMap(MAPS[id]);
   }
@@ -386,8 +502,12 @@ export class Game {
   /** Fixed 60 Hz: client-side prediction. Commands are batched and sent once per rendered frame. */
   private fixed(): void {
     if (!this.net.connected || !this.local.alive) return;
-    const { cmd, jumped } = this.local.stepFixed(this.input.forward, this.input.strafe, this.input.jump, this.input.crouch, this.input.lean);
+    // sprint: Shift while moving forward; aiming or firing cancels it (the gun has to come up first)
+    const sprint = this.input.sprint && !this.input.adsHeld && !this.input.fireHeld;
+    const { cmd, jumped, slid, mantled } = this.local.stepFixed(this.input.forward, this.input.strafe, this.input.jump, this.input.crouch, this.input.lean, sprint);
     if (jumped) this.sound.jump();
+    if (slid) this.sound.slide();
+    if (mantled) this.sound.mantle();
     this.cmdBatch.push(cmd);
   }
 
@@ -407,22 +527,26 @@ export class Game {
 
     if (connected) {
       const [dx, dy] = this.input.consumeLook();
-      if (local.alive && this.input.locked) local.look(dx, dy, this.settings.data.sens, this.weapons.zoom > 0.5 ? 1 / local.weapon.zoom : 1);
+      if (local.alive && this.input.locked) { local.look(dx, dy, this.settings.data.sens, this.weapons.zoom > 0.5 ? 1 / local.weapon.zoom : 1); this.view.look(dx, dy); }
       this.weapons.update(dt, this.input.active && !this.roundOver);
 
-      // footsteps + viewmodel bob
-      if (local.alive && local.move.og && local.speed > 2.5) {
+      // footsteps (muffled on soft ground, faster when sprinting, none while sliding) + viewmodel bob
+      if (local.alive && local.move.og && local.speed > 2.5 && !local.sliding) {
         this.stepSoundTimer -= dt;
-        if (this.stepSoundTimer <= 0) { this.stepSoundTimer = 0.38; this.sound.step(0.3, 0); }
+        if (this.stepSoundTimer <= 0) { this.stepSoundTimer = local.sprinting ? 0.29 : 0.38; this.sound.step(0.3, 0, isSoft(this.arena.map, local.move.x, local.move.z)); }
       }
       this.view.setMotion(local.speed / 6, local.move.og, dt, local.speed);
+      // out of breath after emptying the stamina bar
+      if (local.move.st <= 0.01 && !this.wasOutOfBreath) { this.wasOutOfBreath = true; this.sound.breath(); }
+      if (local.move.st > 0.4) this.wasOutOfBreath = false;
 
       const renderT = this.clock.renderTime(now);
       const dir = lookDir(local.yaw, local.pitch);
-      this.remotes.update(dt, renderT, { x: local.move.x, y: local.move.y + 1.62, z: local.move.z, dir }, (x, z) => {
+      this.remotes.update(dt, renderT, { x: local.move.x, y: local.move.y + 1.62, z: local.move.z, dir }, (x, z, _d, sprint) => {
         const s = spatial(x, z, { x: local.move.x, z: local.move.z, yaw: local.yaw });
-        this.sound.step(0.5 * s.gain, s.pan);
+        this.sound.step((sprint ? 0.65 : 0.5) * s.gain, s.pan, isSoft(this.arena.map, x, z));
       });
+      if (this.replay.active) for (const r of this.remotes) { r.model.root.visible = false; r.tag.sprite.visible = false; }
       this.grenades.update(dt);
     }
     this.fx.update(dt);
@@ -431,23 +555,40 @@ export class Game {
 
     // camera
     const w = local.weapon;
+    let replayLabel = '';
     if (connected) {
       let roll = 0, ey = local.move.y;
-      // kill cam: after the fall, watch the world through your killer's eyes until you respawn
-      const killer = !local.alive && !this.roundOver && now - this.deathAt > 900 ? this.remotes.get(this.killerId) : undefined;
       if (!local.alive) { const k = Math.min(1, (now - this.deathAt) / 600); ey -= k * 1.2; roll = k * 0.6; }
       local.smooth(dt);
-      if (killer && !killer.culled && killer.alive) {
-        killer.model.root.visible = false;
-        this.camera.firstPerson(killer.x, killer.y + (killer.crouched ? STANCE.crouch.eye : STANCE.stand.eye), killer.z, killer.yaw, killer.pitch, 0, dt);
+      // kill cam: a server recording of the last seconds, over your killer's shoulder; then spectate a teammate
+      if (!local.alive && !this.roundOver && this.killcam && !this.killcamDone && !this.replay.active && now - this.deathAt > 450) {
+        const clip = this.killcam;
+        const left = this.respawnMs - (now - this.deathAt) - 150;
+        const speed = 1.15;
+        this.killcamDone = true;
+        if (left > 800) this.replay.start(clip, '', { speed, from: Math.max(0, clip.len - left * speed) });
+      }
+      const listener = { x: local.move.x, z: local.move.z, yaw: local.yaw };
+      const mate = !local.alive && !this.roundOver && !this.replay.active && now - this.deathAt > 900 ? this.spectateTarget() : undefined;
+      if (this.replay.active && this.replay.update(dt, this.camera.camera, listener)) {
+        if (!this.roundOver) replayLabel = `<b>KILL CAM</b><small>${esc(this.roster.nameOf(this.killerId))} · SPACE to skip</small>`;
+      } else if (mate) {
+        mate.model.root.visible = false;
+        mate.tag.sprite.visible = false;
+        this.camera.firstPerson(mate.x, mate.y + (mate.crouched ? STANCE.crouch.eye : STANCE.stand.eye), mate.z, mate.yaw, mate.pitch, 0, dt);
+        replayLabel = `<b>SPECTATING</b><small>${esc(mate.name)} · SPACE for next</small>`;
       } else {
-        // lean: slide the eye sideways (never into a wall) and tilt the view
+        // lean: slide the eye sideways (never into a wall) and tilt the view; recoil and flinch move the view too
         const full = eyePos({ ...local.move, ln: local.leanAmt >= 0 ? 1 : -1 }, local.yaw, this.arena.map);
         const k = Math.abs(local.leanAmt);
         const lx = (full[0] - local.move.x) * k, lz = (full[2] - local.move.z) * k;
-        this.camera.firstPerson(local.move.x + local.visual.x + lx, ey + local.visual.y + local.eyeH, local.move.z + local.visual.z + lz, local.yaw, local.pitch, roll + local.leanAmt * LEAN.roll, dt);
+        const rv = this.weapons.recoilView, fl = local.flinch;
+        const slideRoll = local.sliding ? 0.06 : 0;
+        this.camera.firstPerson(local.move.x + local.visual.x + lx, ey + local.visual.y + local.eyeH, local.move.z + local.visual.z + lz,
+          local.yaw + rv.yaw + fl.yaw, local.pitch + rv.pitch + fl.pitch, roll + local.leanAmt * LEAN.roll + slideRoll, dt);
       }
-      this.camera.setFov(this.settings.data.fov / (1 + (w.zoom - 1) * this.weapons.zoom));
+      this.sprintFov += ((local.alive && (local.sprinting || local.sliding) ? 1 : 0) - this.sprintFov) * Math.min(1, dt * 6);
+      this.camera.setFov((this.settings.data.fov * (1 + this.sprintFov * 0.07)) / (1 + (w.zoom - 1) * this.weapons.zoom));
     } else this.camera.orbitMenu(dt, this.arena.map.half);
     this.world.sky.position.copy(this.camera.camera.position);
 
@@ -456,20 +597,40 @@ export class Game {
     if (connected) {
       this.hud.update(local, this.roster, { reloading: this.weapons.reloading, stats: `${this.fps} fps · ${this.ping} ms · buf ${this.clock.delay | 0}` });
       const z = this.weapons.zoom;
-      this.hud.setAim(z < 0.5 ? 'hip' : scoped ? 'scope' : local.slot === 0 && local.loadout.att.includes('reddot') ? 'dot' : 'iron');
+      this.hud.setAim(this.weapons.lowered || this.replay.active || !local.alive ? 'none' : z < 0.5 ? 'hip' : scoped ? 'scope' : local.slot === 0 && local.loadout.att.includes('reddot') ? 'dot' : 'iron');
+      this.hud.setReplayLabel(this.roundOver && this.replay.active ? this.replay.label : replayLabel);
+      this.hud.setStamina(local.alive ? local.move.st : 1);
+      // low health: blur, desaturation and a heartbeat
+      const frac = local.alive ? local.hp / local.maxHp : 1;
+      const low = frac < 0.4 ? (0.4 - frac) / 0.4 : 0;
+      this.hud.setLowHealth(low);
+      if (low > 0) {
+        this.heartbeatT -= dt;
+        if (this.heartbeatT <= 0) { this.heartbeatT = 0.95 - low * 0.4; this.sound.heartbeat(low); }
+      } else this.heartbeatT = 0;
+      this.markers.update(this.camera.camera, (id) => { const r = this.remotes.get(id); return r && !r.culled && r.alive ? r : null; }, { x: local.move.x, z: local.move.z });
       const gap = now - this.lastSnapAt;
       this.hud.netWarning(gap > 600 ? 'CONNECTION LOST…' : gap > 250 || this.clock.jitter > 70 ? `UNSTABLE CONNECTION (${Math.round(this.clock.jitter)} ms jitter)` : '');
       const uav = now < this.uavUntil, jammed = now < this.jamUntil;
       this.hud.setUav(uav, jammed);
       this.hud.updateStreaks(local);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
-        this.remotes, { uav, jammed, time: now / 1000, flags: this.flagsView.positions.map((p, i) => ({ ...p, owner: this.flagsView.state[i]?.owner ?? -1 })) });
+        this.remotes, { uav, jammed, time: now / 1000, flags: this.flagsView.positions.map((p, i) => ({ ...p, owner: this.flagsView.state[i]?.owner ?? -1 })), marks: this.markers.points });
       this.hud.updateFlags(this.flagsView.state, this.roster.myTeam);
       if (!local.alive && !this.roundOver && this.respawnMs) {
-        this.hud.bannerSmall(`${now - this.deathAt > 900 && this.remotes.get(this.killerId) ? 'KILL CAM · ' : ''}Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
+        this.hud.bannerSmall(`Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
       }
     }
 
-    this.renderer.render(this.world.scene, this.camera.camera, connected && local.alive && !scoped ? { scene: this.view.scene, camera: this.view.camera } : undefined);
+    this.renderer.render(this.world.scene, this.camera.camera, connected && local.alive && !scoped && !this.replay.active ? { scene: this.view.scene, camera: this.view.camera } : undefined);
+  }
+
+  /** The teammate we are watching while dead (keeps the choice while they live, else the first one alive). */
+  private spectateTarget(): ReturnType<RemotePlayers['get']> {
+    const cur = this.remotes.get(this.spectating);
+    if (cur && cur.alive && !cur.culled && cur.team === this.roster.myTeam) return cur;
+    const mate = [...this.remotes].filter((r) => r.team === this.roster.myTeam && r.alive && !r.culled).sort((a, b) => a.id - b.id)[0];
+    this.spectating = mate?.id ?? 0;
+    return mate;
   }
 }

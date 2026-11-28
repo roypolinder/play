@@ -10,7 +10,10 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import type { AuthResult, LeaderRow, Profile } from '@shared/api';
 import { DEFAULT_CLASSES, sanitizeLoadout } from '@shared/loadout';
-import { levelFor } from '@shared/progression';
+import { levelFor, MAX_LEVEL, MAX_PRESTIGE } from '@shared/progression';
+import { isWeaponId, type WeaponId } from '@shared/weapons';
+import type { ProgressMap, WeaponProgress } from '@shared/weaponxp';
+import { cosmeticUnlocked, isCosmeticId, type CosmeticId } from '@shared/cosmetics';
 import { START_MMR } from '@shared/ranks';
 import { normaliseEmail } from './mailer';
 
@@ -30,6 +33,8 @@ interface Row {
   verified: number | null;
   vhash: string | null; vexp: number | null; vsent: string | null;
   classes: string | null;
+  prestige: number | null;
+  cosmetic: string | null;
 }
 
 const SCHEMA = `
@@ -49,8 +54,15 @@ CREATE TABLE IF NOT EXISTS friends (
   f TEXT NOT NULL REFERENCES accounts(k) ON DELETE CASCADE,
   PRIMARY KEY (k, f)
 );
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS weapons (
+  k TEXT NOT NULL REFERENCES accounts(k) ON DELETE CASCADE,
+  w TEXT NOT NULL,
+  xp INTEGER NOT NULL DEFAULT 0, kills INTEGER NOT NULL DEFAULT 0, heads INTEGER NOT NULL DEFAULT 0, longs INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (k, w)
+);
 `;
+/** Columns added after the first release (ALTER TABLE ADD COLUMN when an older database is opened). */
+const ADDED_COLUMNS: [string, string][] = [['prestige', 'INTEGER'], ['cosmetic', 'TEXT']];
 
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
 export type AuthError = 'name' | 'password' | 'taken' | 'credentials' | 'full' | 'email' | 'emailtaken' | 'unverified' | 'cooldown';
@@ -70,6 +82,9 @@ export class AccountStore {
     if (file) { this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;'); try { fs.chmodSync(file, 0o600); } catch { /* best effort */ } }
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     this.db.exec(SCHEMA);
+    const cols = new Set((this.db.prepare('PRAGMA table_info(accounts)').all() as { name: string }[]).map((c) => c.name));
+    for (const [c, type] of ADDED_COLUMNS) if (!cols.has(c)) this.db.exec(`ALTER TABLE accounts ADD COLUMN ${c} ${type}`);
+    this.db.exec('PRAGMA user_version = 2');
     if (file) this.importLegacyJson(path.join(path.dirname(file), 'accounts.json'));
   }
 
@@ -131,8 +146,51 @@ export class AccountStore {
   }
 
   private profile(a: Row): Profile {
-    return { name: a.name, xp: a.xp, level: levelFor(a.xp), kills: a.kills, deaths: a.deaths, wins: a.wins, losses: a.losses, mmr: a.mmr ?? START_MMR, rankedGames: a.rgames ?? 0, classes: a.classes ? (JSON.parse(a.classes) as unknown[]) : null };
+    return {
+      name: a.name, xp: a.xp, level: levelFor(a.xp), kills: a.kills, deaths: a.deaths, wins: a.wins, losses: a.losses, mmr: a.mmr ?? START_MMR,
+      rankedGames: a.rgames ?? 0, classes: a.classes ? (JSON.parse(a.classes) as unknown[]) : null,
+      prestige: a.prestige ?? 0, weapons: this.weaponProgress(a.k), cosmetic: isCosmeticId(a.cosmetic) ? a.cosmetic : 'standard',
+    };
   }
+
+  /** Per-weapon XP and challenge counters. */
+  weaponProgress(key: string): ProgressMap {
+    const out: ProgressMap = {};
+    for (const r of this.st('SELECT w, xp, kills, heads, longs FROM weapons WHERE k = ?').all(key) as unknown as ({ w: string } & WeaponProgress)[]) {
+      if (isWeaponId(r.w)) out[r.w] = { xp: r.xp, kills: r.kills, heads: r.heads, longs: r.longs };
+    }
+    return out;
+  }
+
+  /** Add weapon XP/kills; returns the new totals for that weapon. */
+  addWeaponStats(key: string, w: WeaponId, d: Partial<WeaponProgress>): WeaponProgress {
+    const r = this.st(`INSERT INTO weapons (k, w, xp, kills, heads, longs) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM accounts WHERE k = ?)
+      ON CONFLICT (k, w) DO UPDATE SET xp = xp + excluded.xp, kills = kills + excluded.kills, heads = heads + excluded.heads, longs = longs + excluded.longs
+      RETURNING xp, kills, heads, longs`).get(key, w, Math.floor(d.xp ?? 0), Math.floor(d.kills ?? 0), Math.floor(d.heads ?? 0), Math.floor(d.longs ?? 0), key) as WeaponProgress | undefined;
+    return r ? { xp: r.xp, kills: r.kills, heads: r.heads, longs: r.longs } : { xp: 0, kills: 0, heads: 0, longs: 0 };
+  }
+
+  prestigeOf(key: string): number { return this.row(key)?.prestige ?? 0; }
+
+  /** Prestige: only at max level. Level (and the level unlocks) start over; weapon progress stays. */
+  prestige(key: string): Profile | 'level' | 'max' | null {
+    const a = this.row(key);
+    if (!a) return null;
+    if (levelFor(a.xp) < MAX_LEVEL) return 'level';
+    if ((a.prestige ?? 0) >= MAX_PRESTIGE) return 'max';
+    this.st('UPDATE accounts SET prestige = COALESCE(prestige, 0) + 1, xp = 0 WHERE k = ?').run(key);
+    return this.profile(this.row(key) as Row);
+  }
+
+  /** Pick a soldier cosmetic (must be unlocked). */
+  setCosmetic(key: string, id: unknown): boolean {
+    const a = this.row(key);
+    if (!a || !isCosmeticId(id) || !cosmeticUnlocked(id, levelFor(a.xp), a.prestige ?? 0)) return false;
+    this.st('UPDATE accounts SET cosmetic = ? WHERE k = ?').run(id, key);
+    return true;
+  }
+
+  cosmeticOf(key: string): CosmeticId { const c = this.row(key)?.cosmetic; return isCosmeticId(c) ? c : 'standard'; }
 
   private issue(key: string): string {
     const now = Date.now();
@@ -242,11 +300,11 @@ export class AccountStore {
 
   /** Top players: by rating (ranked games only) and by XP. */
   leaderboard(limit = 20): { ranked: LeaderRow[]; xp: LeaderRow[] } {
-    const row = (a: Row): LeaderRow => ({ name: a.name, mmr: a.mmr ?? START_MMR, level: levelFor(a.xp), xp: a.xp, wins: a.wins, kills: a.kills, rankedGames: a.rgames ?? 0 });
+    const row = (a: Row): LeaderRow => ({ name: a.name, mmr: a.mmr ?? START_MMR, level: levelFor(a.xp), xp: a.xp, wins: a.wins, kills: a.kills, rankedGames: a.rgames ?? 0, prestige: a.prestige ?? 0 });
     const lim = Math.max(1, Math.min(100, Math.floor(limit)));
     return {
       ranked: (this.st('SELECT * FROM accounts WHERE COALESCE(rgames, 0) > 0 ORDER BY COALESCE(mmr, ?) DESC LIMIT ?').all(START_MMR, lim) as unknown as Row[]).map(row),
-      xp: (this.st('SELECT * FROM accounts ORDER BY xp DESC LIMIT ?').all(lim) as unknown as Row[]).map(row),
+      xp: (this.st('SELECT * FROM accounts ORDER BY COALESCE(prestige, 0) DESC, xp DESC LIMIT ?').all(lim) as unknown as Row[]).map(row),
     };
   }
 

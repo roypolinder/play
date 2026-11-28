@@ -15,17 +15,17 @@ export function parseClientMessage(raw: string): ClientMsg | null {
   switch (o.t) {
     case 'join': {
       const room = typeof o.room === 'string' && ROOM_NAME.test(o.room) ? o.room : 'main';
-      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map, token: o.token, mode: o.mode, rejoin: typeof o.rejoin === 'string' ? o.rejoin.slice(0, 40) : undefined };
+      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map, token: o.token, mode: o.mode, rejoin: typeof o.rejoin === 'string' ? o.rejoin.slice(0, 40) : undefined, cos: o.cos };
     }
     case 'c': {
       if (!Array.isArray(o.c)) return null;
       const c: CmdTuple[] = [];
       for (const x of o.c.slice(0, 16)) {
         if (!Array.isArray(x) || x.length < 6) continue;
-        const [seq, f, s, j, yaw, pitch, cr, ln] = x as unknown[];
+        const [seq, f, s, j, yaw, pitch, cr, ln, sp] = x as unknown[];
         if (!Number.isInteger(seq) || !isNum(f) || !isNum(s) || !isBit(j) || !isNum(yaw) || !isNum(pitch)) continue;
         // analog stick input is allowed; magnitude is clamped (and the sim normalises diagonals)
-        c.push([seq as number, Math.round(Math.max(-1, Math.min(1, f)) * 100) / 100, Math.round(Math.max(-1, Math.min(1, s)) * 100) / 100, bit(j), yaw, pitch, isBit(cr) ? bit(cr) : 0, ln === -1 || ln === 1 ? ln : 0]);
+        c.push([seq as number, Math.round(Math.max(-1, Math.min(1, f)) * 100) / 100, Math.round(Math.max(-1, Math.min(1, s)) * 100) / 100, bit(j), yaw, pitch, isBit(cr) ? bit(cr) : 0, ln === -1 || ln === 1 ? ln : 0, isBit(sp) ? bit(sp) : 0]);
       }
       return { t: 'c', c };
     }
@@ -44,6 +44,13 @@ export function parseClientMessage(raw: string): ClientMsg | null {
     case 'loadout': return { t: 'loadout', l: o.l };
     case 'pong': return isNum(o.n) ? { t: 'pong', n: o.n } : null;
     case 'chat': return typeof o.m === 'string' ? { t: 'chat', m: o.m } : null;
+    case 'mark':
+      if (!isNum(o.yaw) || !isNum(o.pitch)) return null;
+      return { t: 'mark', yaw: o.yaw, pitch: o.pitch };
+    case 'report':
+      if (!Number.isInteger(o.id) || (o.r !== 'cheat' && o.r !== 'abuse' && o.r !== 'grief')) return null;
+      return { t: 'report', id: o.id as number, r: o.r };
+    case 'dbg': return { t: 'dbg', on: bit(o.on) };
     default: return null;
   }
 }

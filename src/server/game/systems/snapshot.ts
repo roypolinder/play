@@ -43,6 +43,7 @@ export function sendSnapshots(room: Room, now: number): void {
       p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch),
       p.alive ? Math.max(1, Math.ceil(p.hp)) : 0, p.weapon.id, p.og ? 1 : 0, now < p.protectUntil ? 1 : 0,
       p.team, p.loadout.perks.includes('ghost') ? 1 : 0, p.weapon.silent ? 1 : 0, p.cr ? 1 : 0, p.ln as -1 | 0 | 1,
+      p.spr ? 1 : 0, p.reloading ? 1 : 0, p.sld > 0 ? 1 : 0, p.mt > 0 ? 1 : 0,
     ]);
     owners.push(p);
   }
@@ -52,7 +53,8 @@ export function sendSnapshots(room: Room, now: number): void {
     for (const id of p.seen.keys()) if (!room.players.has(id)) p.seen.delete(id);
     const me = JSON.stringify({
       x: r4(p.x), y: r4(p.y), z: r4(p.z), vx: r4(p.vx), vy: r4(p.vy), vz: r4(p.vz), og: p.og ? 1 : 0,
-      crh: p.cr ? 1 : 0, ln: p.ln as -1 | 0 | 1, hp: p.alive ? Math.max(1, Math.ceil(p.hp)) : 0, a: p.mag[p.slot], rs: p.res[p.slot], g: p.grenades, rl: p.reloading ? 1 : 0, sl: p.slot,
+      crh: p.cr ? 1 : 0, ln: p.ln as -1 | 0 | 1,
+      st: r4(p.st), spr: p.spr ? 1 : 0, sld: r4(p.sld), pc: p.pc ? 1 : 0, mt: r4(p.mt), my: r4(p.my), mv: r4(p.mv), mx: r4(p.mx), mz: r4(p.mz), hp: p.alive ? Math.max(1, Math.ceil(p.hp)) : 0, a: p.mag[p.slot], rs: p.res[p.slot], g: p.grenades, rl: p.reloading ? 1 : 0, sl: p.slot,
       uav: room.jamUntil[p.team] > now ? 0 : Math.max(0, room.uavUntil[p.team] - now),
       jam: Math.max(0, room.jamUntil[p.team] - now), sk: p.streak, rd: p.ready, rtt: Math.round(p.rtt),
     });

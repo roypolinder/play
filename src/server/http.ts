@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RoomInfo } from '@shared/api';
+import type { RoomInfo, ServerEntry } from '@shared/api';
 import type { LobbyEntry } from '@shared/lobby';
 import type { AccountStore } from './accounts/store';
 import type { Mailer } from './accounts/mailer';
@@ -14,11 +14,13 @@ const MIME: Record<string, string> = {
   '.json': 'application/json', '.map': 'application/json', '.woff2': 'font/woff2',
 };
 
+/** CSP; `extra` are the other game servers of the region picker (the client measures their ping). */
+const csp = (extra: string[]): string =>
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+  `connect-src 'self' ws: wss:${extra.map((u) => ' ' + u).join('')}; media-src 'self' blob:; object-src 'none'; base-uri 'none'; ` +
+  "frame-ancestors 'none'; form-action 'none'";
+
 const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-    "connect-src 'self' ws: wss:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; " +
-    "frame-ancestors 'none'; form-action 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
@@ -52,13 +54,16 @@ function readJson(req: http.IncomingMessage, cb: (body: Record<string, unknown> 
   req.on('error', () => cb(null));
 }
 
-export function createHttpServer(distDir: string, api: HttpApi, accounts: AccountStore | null = null, mail: MailCtx = { mailer: null, publicUrl: '' }): http.Server {
+export function createHttpServer(distDir: string, api: HttpApi, accounts: AccountStore | null = null, mail: MailCtx = { mailer: null, publicUrl: '' }, servers: ServerEntry[] = []): http.Server {
   const root = path.resolve(distDir);
   const hits = new Map<string, { start: number; n: number }>();
   const authHits = new Map<string, { start: number; n: number }>();
   const regHits = new Map<string, { start: number; n: number }>();
+  const policy = csp(servers.map((e) => e.url).filter(Boolean));
+  const serverList: ServerEntry[] = servers.length ? servers : [{ name: 'This server', region: '', url: '' }];
   const server = http.createServer((req, res) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    res.setHeader('Content-Security-Policy', policy);
     let urlPath: string;
     try { urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -71,7 +76,8 @@ export function createHttpServer(distDir: string, api: HttpApi, accounts: Accoun
       return;
     }
     if (accounts && (urlPath === '/api/me' || urlPath === '/api/friends')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api), mail, regHits); return; }
-    if (urlPath === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); return; }
+    // other regions' clients time this request to show a ping in the server picker
+    if (urlPath === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end('ok'); return; }
     if (urlPath.startsWith('/api/')) {
       // throttle per IP so room codes can't be scanned
       const ip = clientIp(req), now = Date.now();
@@ -80,6 +86,7 @@ export function createHttpServer(distDir: string, api: HttpApi, accounts: Accoun
       else if (++h.n > API_LIMIT.max) { res.writeHead(429, { 'Retry-After': '10' }).end(); return; }
       if (hits.size > 5000) hits.clear();
       if (urlPath === '/api/info') { json(res, 200, { unlockAll: api.unlockAll }); return; }
+      if (urlPath === '/api/servers') { json(res, 200, serverList); return; }
       if (urlPath === '/api/leaderboard' && accounts) { json(res, 200, accounts.leaderboard()); return; }
       if (urlPath === '/api/ranked/find' && accounts) {
         const key = accounts.keyFor(bearer(req));
@@ -196,6 +203,18 @@ function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, u
     return;
   }
   if (urlPath === '/api/logout' && req.method === 'POST') { accounts.logout(token); json(res, 200, {}); return; }
+  if (urlPath === '/api/prestige' && req.method === 'POST') {
+    const r = accounts.prestige(key);
+    if (r === 'level') json(res, 400, { error: 'Reach the maximum level first.' });
+    else if (r === 'max') json(res, 400, { error: 'You are already at the highest prestige.' });
+    else if (!r) json(res, 401, { error: 'Not signed in.' });
+    else json(res, 200, r);
+    return;
+  }
+  if (urlPath === '/api/cosmetic' && req.method === 'PUT') {
+    readJson(req, (b) => { if (b && accounts.setCosmetic(key, b.id)) json(res, 200, {}); else json(res, 400, { error: 'Not unlocked.' }); });
+    return;
+  }
   if (urlPath === '/api/classes' && req.method === 'PUT') {
     readJson(req, (b) => {
       if (!b || !accounts.saveClasses(key, b.classes)) { json(res, 400, { error: 'Bad request.' }); return; }

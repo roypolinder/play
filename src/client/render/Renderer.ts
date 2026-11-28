@@ -18,9 +18,10 @@ export class GameRenderer {
     this.setScale(100);
   }
 
-  setScale(percent: number): void {
+  /** `maxRatio`: cap for high-DPI screens (higher presets allow sharper rendering). */
+  setScale(percent: number, maxRatio = 1.5): void {
     this.scale = percent;
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * (percent / 100));
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, maxRatio) * (percent / 100));
     this.resize();
   }
 

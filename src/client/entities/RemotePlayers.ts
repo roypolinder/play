@@ -18,7 +18,7 @@ export class RemotePlayers {
 
   applySnapshot(list: PlayerSnap[], serverTime: number, myId: number): void {
     const present = new Set<number>();
-    for (const [id, x, y, z, yaw, pitch, hp, wid, , , team, ghost, sil, cr, ln] of list) {
+    for (const [id, x, y, z, yaw, pitch, hp, wid, og, , team, ghost, sil, cr, ln, spr, rl, sld, mt] of list) {
       if (id === myId) continue;
       present.add(id);
       let r = this.byId.get(id);
@@ -35,8 +35,14 @@ export class RemotePlayers {
       r.silenced = sil === 1;
       r.crouched = cr === 1;
       r.lean = ln ?? 0;
-      r.weapon = wid;
-      r.model.setWeapon(wid);
+      r.sprinting = spr === 1;
+      r.reloading = rl === 1;
+      r.sliding = sld === 1;
+      r.mantling = mt === 1;
+      r.onGround = og === 1;
+      if (r.weapon !== wid || !r.hasWeapon) { r.setWeapon(wid); r.hasWeapon = true; }
+      const look = this.roster.players.get(id);
+      if (look) r.setAppearance(look.cos, look.camo);
       if (!r.alive) r.hold(serverTime);
       else r.push({ t: serverTime, x, y, z, yaw, pitch });
     }
@@ -51,7 +57,7 @@ export class RemotePlayers {
     }
   }
 
-  update(dt: number, renderT: number, cam: { x: number; y: number; z: number; dir: [number, number, number] }, onStep: (x: number, z: number, dist: number) => void): void {
+  update(dt: number, renderT: number, cam: { x: number; y: number; z: number; dir: [number, number, number] }, onStep: (x: number, z: number, dist: number, sprint: boolean) => void): void {
     for (const r of this.byId.values()) {
       r.name = this.roster.nameOf(r.id);
       r.update(dt, renderT, onStep, cam.x, cam.z);

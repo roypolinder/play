@@ -5,11 +5,16 @@ import type { Loadout } from '@shared/loadout';
 import type { TeamId } from '@shared/teams';
 import type { StreakId } from '@shared/streaks';
 import type { WeaponDef } from '@shared/weapons';
+import type { CosmeticId } from '@shared/cosmetics';
+import type { ProgressMap } from '@shared/weaponxp';
 import type { Session } from '../net/session';
 import { newAcState, type AcState } from '../anticheat/AntiCheat';
 import type { Room } from './Room';
 
 export interface HistEntry { t: number; x: number; y: number; z: number; cr: boolean; ln: number }
+
+export interface RoundStats { shots: number; hits: number; heads: number; dmg: number; best: number; longest: number; boom: number }
+export const newRoundStats = (): RoundStats => ({ shots: 0, hits: 0, heads: 0, dmg: 0, best: 0, longest: 0, boom: 0 });
 
 export class Player implements MoveState {
   // movement (authoritative)
@@ -17,6 +22,10 @@ export class Player implements MoveState {
   yaw = 0; pitch = 0;
   /** Stance from the last command: crouched, lean (-1 left .. 1 right). */
   cr = false; ln = 0;
+  /** Tactical movement: stamina, sprinting, slide, crouch held, mantle. */
+  st = 1; spr = false; sld = 0; pc = false; mt = 0; my = 0; mv = 0; mx = 0; mz = 0;
+  /** When the current sprint ended (the gun needs a moment to come back up). */
+  sprintEnd = 0;
 
   // life
   hp = MAX_HP; maxHp = MAX_HP; alive = false;
@@ -39,6 +48,23 @@ export class Player implements MoveState {
   lastHurt = 0;
   /** Id of whoever killed this player last (the kill cam needs to see them). */
   killedBy = 0;
+  /** Appearance: soldier cosmetic and prestige (account). */
+  cos: CosmeticId = 'standard';
+  prestige = 0;
+  /** Weapon progress of the account (attachments/camos), cached at join. */
+  wprog: ProgressMap = {};
+  /** Statistics for the end-of-match awards (reset every round). */
+  rs = newRoundStats();
+  /** Times of recent kills (play of the game). */
+  killTimes: { t: number; head: boolean }[] = [];
+  /** Server hit-confirmation log for this player is on. */
+  dbg = false;
+  /** Last chat lines (attached to reports). */
+  chatLog: string[] = [];
+  lastMark = 0;
+  /** Who this player already reported (one report per target), and when the last report was. */
+  reported = new Set<string>();
+  lastReport = 0;
 
   // equipment
   loadout: Loadout;
@@ -50,7 +76,8 @@ export class Player implements MoveState {
   grenades = 0;
   reloading = false; reloadEnd = 0;
   nextFire = 0; nextGren = 0;
-  bloom = 0; lastShot = 0;
+  /** Recoil: position in the spray pattern (fractional shots), and when the last shot was fired. */
+  rn = 0; lastShot = 0;
 
   // network bookkeeping
   /** Last time the player did something (moved, looked, shot...). Used for the AFK kick. */

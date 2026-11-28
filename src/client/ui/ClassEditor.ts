@@ -8,6 +8,8 @@ import { MAX_STREAKS, STREAKS, STREAK_IDS, type StreakId } from '@shared/streaks
 import { WEAPONS, WEAPON_IDS, type WeaponId } from '@shared/weapons';
 import { gunPicture } from '../render/GunPreview';
 import { el } from './dom';
+import { CAMOS, CAMO_IDS, CHALLENGES, MAX_WLEVEL, camoReqText, camoUnlocked, progressOf, wlevelFor, wlevelProgress, wxpForLevel, type CamoId, type ProgressMap } from '@shared/weaponxp';
+import { COSMETICS, COSMETIC_IDS, cosmeticUnlocked, type CosmeticId } from '@shared/cosmetics';
 
 const KEY = 'coj-classes-v2';
 const SEL_KEY = 'coj-class-sel';
@@ -19,6 +21,11 @@ export class ClassEditor {
   private sel: number;
   /** Player level (or MAX when everything is unlocked): locked items are shown but can't be picked. */
   private level = 0; // unknown until the first setLevel()
+  private weapons: ProgressMap = {};
+  private prestige = 0;
+  private cosmetic: CosmeticId = 'standard';
+  /** Called when the player picks another soldier cosmetic. */
+  onCosmetic: (id: CosmeticId) => void = () => {};
   private listeners: ((l: Loadout, index: number) => void)[] = [];
 
   constructor(private readonly root: HTMLElement) {
@@ -40,14 +47,21 @@ export class ClassEditor {
     this.render();
     this.notify();
   }
-  setLevel(level: number): void {
-    if (level === this.level) return;
+  /** Account level, per-weapon progress and prestige decide what can be picked. */
+  setLevel(level: number, weapons: ProgressMap = {}, prestige = 0): void {
+    const key = JSON.stringify([level, weapons, prestige]);
+    if (key === this.unlockKey) return;
+    this.unlockKey = key;
     this.level = level;
-    this.classes = this.classes.map((c) => applyUnlocks(c, level));
+    this.weapons = weapons;
+    this.prestige = prestige;
+    this.classes = this.classes.map((c) => applyUnlocks(c, level, weapons, prestige));
     this.save();
     this.render();
     this.notify();
   }
+  private unlockKey = '';
+  setCosmetic(id: CosmeticId): void { if (id !== this.cosmetic) { this.cosmetic = id; this.render(); } }
   get all(): Loadout[] { return this.classes; }
 
   get active(): Loadout { return this.classes[this.sel] as Loadout; }
@@ -59,7 +73,7 @@ export class ClassEditor {
   }
   private notify(): void { for (const fn of this.listeners) fn(this.active, this.sel); }
   private commit(): void {
-    this.classes[this.sel] = applyUnlocks(sanitizeLoadout(this.active), this.level);
+    this.classes[this.sel] = applyUnlocks(sanitizeLoadout(this.active), this.level, this.weapons, this.prestige);
     this.save();
     this.render();
     this.notify();
@@ -92,9 +106,17 @@ export class ClassEditor {
   private weaponCard(id: WeaponId, selected: boolean, l: Loadout, onClick: () => void): HTMLButtonElement {
     const w = WEAPONS[id], lv = WEAPON_LEVEL[id], locked = lv > this.level;
     const b = el('button', `wcard${selected ? ' sel' : ''}${locked ? ' dis' : ''}`);
-    const pic = gunPicture(id, selected && w.slot === 'primary' ? l.att : []);
+    const pic = gunPicture(id, selected && w.slot === 'primary' ? l.att : [], 320, 140, selected && w.slot === 'primary' ? l.camo : 'none');
     if (pic) { const img = el('img'); img.src = pic; img.alt = w.name; img.draggable = false; b.append(img); }
     b.append(el('b', '', w.name), el('small', '', locked ? `Unlocks at level ${lv}` : `${w.cat} · ${w.dmg}${w.pellets > 1 ? `×${w.pellets}` : ''} dmg`));
+    if (!locked) {
+      const xp = progressOf(this.weapons, id).xp, wl = wlevelFor(xp);
+      const row = el('div', 'wlv'), bar = el('div', 'bar'), fill = el('i');
+      fill.style.width = `${Math.round((wl >= MAX_WLEVEL ? 1 : wlevelProgress(xp)) * 100)}%`;
+      bar.appendChild(fill);
+      row.append(el('span', '', `LV ${wl}`), bar);
+      b.append(row);
+    }
     if (locked) b.append(el('span', 'lock', `LVL ${lv}`));
     if (!locked) b.onclick = onClick;
     return b;
@@ -169,9 +191,10 @@ export class ClassEditor {
     const c2 = el('div', 'ce-col');
     const wdef = WEAPONS[l.primary];
     const hero = el('div', 'hero');
-    const big = gunPicture(l.primary, l.att, 640, 260);
+    const big = gunPicture(l.primary, l.att, 640, 260, l.camo);
     if (big) { const img = el('img'); img.src = big; img.alt = wdef.name; img.draggable = false; hero.append(img); }
-    hero.append(el('b', '', wdef.name.toUpperCase()), el('small', '', wdef.cat));
+    const prog = progressOf(this.weapons, l.primary), wl = wlevelFor(prog.xp);
+    hero.append(el('b', '', wdef.name.toUpperCase()), el('small', '', `${wdef.cat} · Weapon level ${wl}${wl >= MAX_WLEVEL ? ' (max)' : ` · ${prog.xp - wxpForLevel(wl)} / ${wxpForLevel(wl + 1) - wxpForLevel(wl)} XP`}`));
     c2.appendChild(hero);
     c2.appendChild(el('h3', '', 'STATS'));
     c2.appendChild(this.statBars(l));
@@ -181,11 +204,33 @@ export class ClassEditor {
     if (!avail.length) c2.appendChild(el('p', 'hint', 'No attachments for this weapon.'));
     for (const a of avail) {
       const on = l.att.includes(a.id);
-      const lv = ATTACHMENT_LEVEL[a.id];
-      c2.appendChild(this.opt(a.name, lv > this.level ? `Unlocks at level ${lv}` : a.desc, on, lv > this.level || (!on && l.att.length >= 2), () => {
+      const lv = ATTACHMENT_LEVEL[a.id], locked = lv > wl;
+      c2.appendChild(this.opt(a.name, locked ? `Unlocks at weapon level ${lv}` : a.desc, on, locked || (!on && l.att.length >= 2), () => {
         l.att = on ? l.att.filter((x) => x !== a.id) : [...l.att, a.id as AttachmentId];
         this.commit();
-      }, lv > this.level ? `LVL ${lv}` : undefined));
+      }, locked ? `WPN LV ${lv}` : undefined));
+    }
+    c2.appendChild(el('h3', '', 'CAMO'));
+    const cg = el('div', 'camogrid');
+    for (const id of CAMO_IDS) {
+      const ok = camoUnlocked(id, prog, this.prestige), def = CAMOS[id];
+      const b = el('button', `camo${l.camo === id ? ' sel' : ''}${ok ? '' : ' dis'}`);
+      const [a, c, d] = def.colors;
+      b.style.background = def.style === 'stripes' ? `repeating-linear-gradient(60deg,${a} 0 7px,${c} 7px 11px,${d} 11px 15px)`
+        : def.style === 'metal' ? `linear-gradient(135deg,${c},${d} 45%,${a} 60%,${c})`
+        : def.style === 'solid' ? a : `radial-gradient(circle at 30% 30%,${c} 0 22%,transparent 23%),radial-gradient(circle at 72% 64%,${d} 0 20%,transparent 21%),${a}`;
+      b.title = ok ? def.name : `${def.name}: ${camoReqText(id)}`;
+      b.append(el('span', '', ok ? def.name : '🔒'));
+      if (ok) b.onclick = () => { l.camo = id as CamoId; this.commit(); };
+      cg.appendChild(b);
+    }
+    c2.appendChild(cg);
+    c2.appendChild(el('h3', '', 'WEAPON CHALLENGES'));
+    for (const ch of CHALLENGES) {
+      const have = Math.min(ch.goal, prog[ch.stat]);
+      const row = el('div', `chal${have >= ch.goal ? ' done' : ''}`);
+      row.append(el('span', '', `${ch.name}${ch.reward ? ` → ${CAMOS[ch.reward].name}` : ''}`), el('small', '', `${have}/${ch.goal}`));
+      c2.appendChild(row);
     }
     grid.appendChild(c2);
 
@@ -208,6 +253,12 @@ export class ClassEditor {
       }, lv > this.level ? `LVL ${lv}` : `${s.kills} kills`));
     }
     c3.appendChild(el('p', 'hint', 'Streaks are earned by kills without dying. Class changes apply the next time you spawn.'));
+    c3.appendChild(el('h3', '', 'SOLDIER (all classes)'));
+    for (const id of COSMETIC_IDS) {
+      const c = COSMETICS[id], ok = cosmeticUnlocked(id, this.level, this.prestige);
+      const req = c.prestige ? `Prestige ${c.prestige}` : `Level ${c.level}`;
+      c3.appendChild(this.opt(c.name, ok ? c.desc : `Unlocks at ${req.toLowerCase()}`, this.cosmetic === id, !ok, () => { this.cosmetic = id; this.onCosmetic(id); this.render(); }, ok ? undefined : req.toUpperCase()));
+    }
     grid.appendChild(c3);
 
     root.appendChild(grid);

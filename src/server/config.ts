@@ -1,3 +1,4 @@
+import type { ServerEntry } from '@shared/api';
 const num = (v: string | undefined, d: number): number => {
   const n = Number(v);
   return Number.isFinite(n) && v !== undefined && v !== '' ? n : d;
@@ -30,6 +31,22 @@ export interface Config {
   publicUrl: string;
   /** New accounts allowed per IP per hour. */
   registerPerHour: number;
+  /** HIT_LOG=1: write the server's verdict on every shot to $DATA_DIR/hits.log (for "I shot him!" debugging). */
+  hitLog: boolean;
+  /** Game servers for the region picker, from SERVERS (JSON: [{"name","region","url"}]). Empty = only this one. */
+  servers: ServerEntry[];
+}
+
+function parseServers(raw: string | undefined): ServerEntry[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!Array.isArray(v)) return [];
+    return v.filter((e): e is ServerEntry => !!e && typeof e === 'object' && typeof (e as ServerEntry).name === 'string' && typeof (e as ServerEntry).url === 'string')
+      .map((e) => ({ name: e.name.slice(0, 32), region: String(e.region ?? '').slice(0, 32), url: e.url.replace(/\/$/, '') }))
+      .filter((e) => e.url === '' || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(e.url))
+      .slice(0, 12);
+  } catch { console.warn('[callofjemoeder] SERVERS is not valid JSON, ignoring it'); return []; }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -51,5 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl: (env.PUBLIC_URL || (env.ALLOWED_ORIGINS || '').split(',')[0] || 'http://localhost:3000').trim().replace(/\/$/, ''),
     registerPerHour: num(env.REGISTER_PER_HOUR, 4),
     acMode: env.AC_MODE === 'dry' ? 'dry' : env.AC_MODE === 'off' ? 'off' : 'enforce',
+    hitLog: env.HIT_LOG === '1',
+    servers: parseServers(env.SERVERS),
   };
 }

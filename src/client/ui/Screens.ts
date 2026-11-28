@@ -6,7 +6,7 @@ import { store } from '../core/storage';
 import { Lobby, randomCode, type JoinMode } from './Lobby';
 
 const DIFF_KEY = 'coj-bot-diff';
-type Panel = 'home' | 'play' | 'class' | 'friends' | 'board' | 'settings';
+type Panel = 'home' | 'play' | 'class' | 'friends' | 'board' | 'settings' | 'players';
 
 export interface ScreenCallbacks {
   onJoin(name: string, room: string, mode?: JoinMode): void;
@@ -18,8 +18,8 @@ export interface ScreenCallbacks {
 /** Main menu / pause menu navigation. The same screen serves both: nav buttons differ when in a match. */
 export class Screens {
   private readonly root = $('screens');
-  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), friends: $('p-friends'), board: $('p-board'), settings: $('p-settings') };
-  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), friends: $('nav-friends'), board: $('nav-board'), settings: $('nav-settings') };
+  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), friends: $('p-friends'), board: $('p-board'), settings: $('p-settings'), players: $('p-players') };
+  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), friends: $('nav-friends'), board: $('nav-board'), settings: $('nav-settings'), players: $('nav-players') };
   private inGame = false;
   /** `?panel=class` etc. opens that panel once on load (handy for links and screenshots). */
   private deepUsed = false;
@@ -89,7 +89,7 @@ export class Screens {
     this.inGame = inGame;
     show(this.root, true);
     document.body.classList.toggle('ingame', inGame);
-    show($('nav-resume'), inGame); show($('nav-leave'), inGame); show(this.navs.home, !inGame); show(this.navs.play, !inGame);
+    show($('nav-resume'), inGame); show($('nav-leave'), inGame); show(this.navs.home, !inGame); show(this.navs.play, !inGame); show(this.navs.players, inGame);
     $('brandsub').textContent = inGame ? 'PAUSED' : 'ARENA WARFARE';
     show($('dlg-bots'), false);
     const deep = new URLSearchParams(location.search).get('panel');

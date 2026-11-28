@@ -30,8 +30,8 @@ export class LocalPlayer {
   /** Kills without dying, and the manual streaks you are holding (both come from the server). */
   streakKills = 0;
   ready: StreakId[] = [];
-  /** Pitch recoil that automatically recovers. */
-  kickDebt = 0;
+  /** Flinch from being hit: a view punch that settles by itself (visual and real aim). */
+  flinch = { yaw: 0, pitch: 0 };
 
   private seq = 0;
   private pending: PendingCmd[] = [];
@@ -49,7 +49,7 @@ export class LocalPlayer {
     this.move.spd = m.spd;
     this.yaw = m.yaw;
     this.pitch = 0;
-    this.kickDebt = 0;
+    this.flinch.yaw = this.flinch.pitch = 0;
     this.pending = [];
     this.resetVisual();
     this.alive = true;
@@ -69,12 +69,23 @@ export class LocalPlayer {
     this.pitch = clamp(this.pitch - dy * s, -1.5, 1.5);
   }
 
-  /** Per-frame recoil recovery. */
-  recoverKick(dt: number): void {
-    const r = this.kickDebt * Math.min(1, dt * 3.5);
-    this.pitch -= r;
-    this.kickDebt -= r;
+  /** Getting shot knocks your aim a little (more for big hits); it springs back over a fraction of a second. */
+  addFlinch(damage: number): void {
+    const k = Math.min(1, damage / 45) * 0.045;
+    this.flinch.pitch += k * (0.6 + Math.random() * 0.4);
+    this.flinch.yaw += (Math.random() - 0.5) * k * 1.2;
+    this.pitch = clamp(this.pitch + this.flinch.pitch * 0.5, -1.5, 1.5);
+    this.yaw += this.flinch.yaw * 0.5;
   }
+  /** Per-frame flinch recovery (the visual part). */
+  recoverFlinch(dt: number): void {
+    const k = Math.exp(-dt * 9);
+    this.flinch.yaw *= k; this.flinch.pitch *= k;
+  }
+
+  get sprinting(): boolean { return this.move.spr; }
+  get sliding(): boolean { return this.move.sld > 0; }
+  get mantling(): boolean { return this.move.mt > 0; }
 
   setSlot(slot: 0 | 1): void {
     this.slot = slot;
@@ -82,15 +93,17 @@ export class LocalPlayer {
   }
 
   /** One fixed 60 Hz step of prediction. Returns the command to send to the server. */
-  stepFixed(f: number, s: number, j: boolean, c = false, l: -1 | 0 | 1 = 0): { cmd: CmdTuple; jumped: boolean } {
-    const wasGround = this.move.og;
-    const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw, c, l };
+  stepFixed(f: number, s: number, j: boolean, c = false, l: -1 | 0 | 1 = 0, sp = false): { cmd: CmdTuple; jumped: boolean; slid: boolean; mantled: boolean } {
+    const wasGround = this.move.og, wasSliding = this.move.sld > 0, wasMantling = this.move.mt > 0;
+    const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw, c, l, sp };
     stepMove(this.move, cmd, this.arena.map);
     this.pending.push({ ...cmd });
     if (this.pending.length > 180) this.pending.splice(0, this.pending.length - 180);
     return {
-      cmd: [cmd.seq, f, s, j ? 1 : 0, Math.round(this.yaw * 1e4) / 1e4, Math.round(this.pitch * 1e4) / 1e4, c ? 1 : 0, l],
-      jumped: j && wasGround && !this.move.og,
+      cmd: [cmd.seq, f, s, j ? 1 : 0, Math.round(this.yaw * 1e4) / 1e4, Math.round(this.pitch * 1e4) / 1e4, c ? 1 : 0, l, sp ? 1 : 0],
+      jumped: j && wasGround && !this.move.og && this.move.mt <= 0,
+      slid: !wasSliding && this.move.sld > 0,
+      mantled: !wasMantling && this.move.mt > 0,
     };
   }
 
@@ -99,7 +112,10 @@ export class LocalPlayer {
     this.pending = this.pending.filter((c) => c.seq > ack);
     if (!this.alive) return;
     const px = this.move.x, py = this.move.y, pz = this.move.z;
-    Object.assign(this.move, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og, cr: !!me.crh, ln: me.ln });
+    Object.assign(this.move, {
+      x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og, cr: !!me.crh, ln: me.ln,
+      st: me.st, spr: !!me.spr, sld: me.sld, pc: !!me.pc, mt: me.mt, my: me.my, mv: me.mv, mx: me.mx, mz: me.mz,
+    });
     for (const c of this.pending) stepMove(this.move, c, this.arena.map);
     const ex = px - this.move.x, ey = py - this.move.y, ez = pz - this.move.z;
     if (Math.hypot(ex, ey, ez) > 2.5) { this.visual.x = this.visual.y = this.visual.z = 0; return; } // teleport: don't smooth
@@ -110,7 +126,7 @@ export class LocalPlayer {
   smooth(dt: number): void {
     // eye height and lean ease towards their targets so stance changes are smooth, not instant
     const k2 = 1 - Math.exp(-dt * 14);
-    this.eyeH += ((this.move.cr ? STANCE.crouch.eye : STANCE.stand.eye) - this.eyeH) * k2;
+    this.eyeH += ((this.move.cr ? (this.move.sld > 0 ? STANCE.crouch.eye - 0.15 : STANCE.crouch.eye) : STANCE.stand.eye) - this.eyeH) * k2;
     this.leanAmt += (this.move.ln - this.leanAmt) * k2;
     const k = Math.exp(-dt * 9);
     this.visual.x *= k; this.visual.y *= k; this.visual.z *= k;

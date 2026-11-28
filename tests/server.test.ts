@@ -67,7 +67,7 @@ describe('gameplay', () => {
   it('matches client prediction to server movement', async () => {
     const a = (await bot('Alice', 'move', { map: 'warehouse' }))!;
     await sleep(100);
-    const pred = { ...a.me!, og: !!a.me!.og, spd: a.spd, cr: false };
+    const pred = { ...a.me!, og: !!a.me!.og, spd: a.spd, cr: false, spr: false, pc: false };
     const map = a.map;
     const cmds: CmdTuple[] = [];
     for (let i = 0; i < 30; i++) { cmds.push([++a.seq, 1, 0, 0, 0.3, 0]); stepMove(pred, { f: 1, s: 0, j: false, yaw: 0.3 }, map); }
@@ -93,6 +93,39 @@ describe('gameplay', () => {
     expect(A.has('kill')).toBe(true);
     const board = A.events.filter((e) => e.t === 'board').pop();
     expect(board && board.t === 'board' && board.s[A.team]).toBeGreaterThanOrEqual(1);
+  });
+
+  it('confirms hit zones, sends the victim a kill cam, logs hits, and pings/reports work', async () => {
+    const spawns = MAPS.warehouse.spawns;
+    spawns.length = 0;
+    spawns.push({ x: 0, z: 30, yaw: 0 }, { x: 0, z: 36, yaw: Math.PI }, { x: 10, z: 30, yaw: 0 });
+    const A = (await bot('Cara', 'cam', { map: 'warehouse' }))!, B = (await bot('Dirk', 'cam'))!;
+    const reports: unknown[] = [];
+    ctx.server.game.reportSink = (l) => reports.push(l);
+    A.send({ t: 'dbg', on: 1 });
+    await sleep(2300);
+    const bp = A.players.find((p) => p[0] === B.id)!;
+    const dx = bp[1] - A.me!.x, dy = bp[2] + 1.75 - (A.me!.y + 1.62), dz = bp[3] - A.me!.z; // aim at the head
+    const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    // ping the enemy first: teammates (here only A) get a marker that names him
+    A.send({ t: 'mark', yaw, pitch });
+    for (let i = 0; i < 6; i++) { A.send({ t: 'f', yaw, pitch, ads: 1, d: 100 }); await sleep(260); }
+    await sleep(700);
+    const hit = A.events.find((e) => e.t === 'hit');
+    expect(hit && hit.t === 'hit' && hit.z).toBe('head');
+    expect(A.events.some((e) => e.t === 'hlog' && e.h.r === 'hit')).toBe(true);
+    expect(A.events.some((e) => e.t === 'mark' && e.e === B.id)).toBe(true);
+    expect(B.events.some((e) => e.t === 'mark')).toBe(false); // markers are team-only
+    const cam = B.events.find((e) => e.t === 'cam');
+    expect(cam && cam.t === 'cam' && cam.clip.subject).toBe(A.id);
+    expect(cam && cam.t === 'cam' && cam.clip.shots.length).toBeGreaterThan(0);
+    B.send({ t: 'report', id: A.id, r: 'cheat' });
+    B.send({ t: 'report', id: A.id, r: 'cheat' }); // duplicate: ignored
+    await sleep(150);
+    expect(reports).toHaveLength(1);
+    expect(B.events.filter((e) => e.t === 'sys').length).toBeGreaterThanOrEqual(2);
+    ctx.server.game.reportSink = null;
+    A.ws.close(); B.ws.close();
   });
 
   it('a standing sniper hits exactly where the crosshair points (no hidden offset)', async () => {
@@ -163,4 +196,33 @@ describe('gameplay', () => {
     expect(A.me!.a + A.me!.rs).toBeGreaterThan(0);
     expect(A.me!.rs).toBeLessThan(120); // a reload happened (reserve consumed)
   });
+});
+
+describe('end of match', () => {
+  it('sends awards, per-player stats and a play of the game', async () => {
+    const c = await startServer({ KILL_LIMIT: '1' });
+    try {
+      const spawns = MAPS.warehouse.spawns;
+      spawns.length = 0;
+      spawns.push({ x: 0, z: 30, yaw: 0 }, { x: 0, z: 36, yaw: Math.PI }, { x: 10, z: 30, yaw: 0 });
+      const A = (await connectBot(c.url, c.origin, { name: 'Eva', room: 'end', map: 'warehouse' }))!;
+      const B = (await connectBot(c.url, c.origin, { name: 'Finn', room: 'end' }))!;
+      await sleep(2300);
+      const bp = A.players.find((p) => p[0] === B.id)!;
+      const dx = bp[1] - A.me!.x, dy = bp[2] + 1.6 - (A.me!.y + 1.62), dz = bp[3] - A.me!.z;
+      const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      for (let i = 0; i < 14 && !A.has('over'); i++) { A.send({ t: 'f', yaw, pitch, ads: 1, d: 100 }); await sleep(110); }
+      await sleep(300);
+      const over = A.events.find((e) => e.t === 'over');
+      expect(over && over.t === 'over').toBe(true);
+      if (over?.t !== 'over') return;
+      expect(over.team).toBe(A.team);
+      expect(over.stats.find((s) => s[0] === A.id)?.[1]).toBe(1);
+      expect(over.awards.some((a) => a.name === 'Eva')).toBe(true);
+      await sleep(3200);
+      const potg = B.events.find((e) => e.t === 'potg');
+      expect(potg && potg.t === 'potg' && potg.name).toBe('Eva');
+      A.ws.close(); B.ws.close();
+    } finally { await c.server.close(); }
+  }, 15000);
 });

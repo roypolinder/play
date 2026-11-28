@@ -35,6 +35,18 @@ export function buildNeon() {
   // Low barriers
   for (const [x, z] of [[-10, 0], [10, 0], [0, -10], [0, 10]] as const) m.block(x, z, 2, 2, 1.2, 0, 'crate');
 
+  // Holo panels: thin glass you can shoot through
+  for (const sx of [-1, 1]) {
+    m.block(sx * 15, 0, 0.2, 6, 2.2, 0, 'thin');
+    m.block(0, sx * 15, 6, 0.2, 2.2, 0, 'thin');
+  }
+  // Props: barrels, barriers and light posts
+  for (const [x, z] of [[-24, -24], [24, 24], [-24, 24], [24, -24]] as const) m.prop('barrel', x, z);
+  m.prop('jersey', -30, 0, 1).prop('jersey', 30, 0, 1).prop('tires', 0, -30).prop('tires', 0, 30);
+  for (const [x, z] of [[-11, -11], [11, 11], [-11, 11], [11, -11]] as const) m.prop('lamp', x, z);
+  // Padded floor squares muffle footsteps
+  m.soft(-26, 0, 6, 10).soft(26, 0, 6, 10);
+
   for (const [x, z] of [[-33, -17], [33, 17], [-33, 17], [33, -17], [-17, -33], [17, 33], [-17, 33], [17, -33], [0, -33], [0, 33]] as const) m.spawn(x, z);
   return m.build('neon', 'Neon Grid', 'Night-time cyber arena. A glowing pyramid and light pillars.');
 }

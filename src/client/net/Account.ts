@@ -1,4 +1,6 @@
 import type { AuthResult, Profile } from '@shared/api';
+import type { WeaponId } from '@shared/weapons';
+import type { WeaponProgress } from '@shared/weaponxp';
 import { Emitter } from '../core/Emitter';
 import { store } from '../core/storage';
 
@@ -47,6 +49,29 @@ export class Account {
     if (!this.profile) return;
     this.profile = { ...this.profile, xp };
     this.events.emit('change', this.profile);
+  }
+
+  /** Server-confirmed weapon progress after a kill. */
+  setWeapon(w: WeaponId, p: WeaponProgress): void {
+    if (!this.profile) return;
+    this.profile = { ...this.profile, weapons: { ...this.profile.weapons, [w]: p } };
+    this.events.emit('change', this.profile);
+  }
+
+  /** Prestige (only at max level). Returns an error message or ''. */
+  async prestige(): Promise<string> {
+    try {
+      const r = await fetch('/api/prestige', { method: 'POST', headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' }, body: '{}' });
+      const body = (await r.json()) as Profile & { error?: string };
+      if (!r.ok) return body.error ?? 'Failed.';
+      this.set(body);
+      return '';
+    } catch { return 'Could not reach the server.'; }
+  }
+
+  async saveCosmetic(id: string): Promise<void> {
+    if (!this.token) return;
+    try { await fetch('/api/cosmetic', { method: 'PUT', headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); } catch { /* ignore */ }
   }
 
   setRank(mmr: number): void {

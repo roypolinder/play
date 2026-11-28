@@ -26,7 +26,11 @@ Invite a friend: `https://play.polinderit.nl/?room=anything`.
 
 ## Server settings (`/etc/callofjemoeder.env`)
 `PORT`, `HOST`, `ALLOWED_ORIGINS`, `MAX_PER_ROOM` (8), `MAX_ROOMS` (20), `MAX_PER_IP` (4), `KILL_LIMIT` (30 = team score to win),
-`AFK_KICK_MS` (120000 = kick players who do nothing for 2 minutes).
+`AFK_KICK_MS` (120000 = kick players who do nothing for 2 minutes),
+`HIT_LOG` (`1` = append every shot's server verdict to `hits.log` in `DATA_DIR`),
+`SERVERS` (region list for the in-game server picker, JSON: `[{"name":"EU","region":"Amsterdam","url":"https://eu.example.com"}, ...]`;
+each entry is a full deployment with its own accounts; other origins are added to the CSP `connect-src` so their `/healthz` can be pinged).
+Player reports are appended to `reports.log` in `DATA_DIR` (one JSON line each, with the target's recent chat and anti-cheat score).
 
 ## Layout
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -68,13 +72,29 @@ Guests can still play without an account.
 
 ## Progression, ranked, leaderboard
 
-- Weapons, attachments, perks and streaks unlock with level (`src/shared/unlocks.ts`). Guests are level 1. The server enforces this
+- Weapons, perks, streaks and soldier outfits unlock with account level (`src/shared/unlocks.ts`, `cosmetics.ts`). Guests are level 1.
+- Every weapon has its own XP (100 per kill, +50 headshot, +50 longshot over 30 m; max weapon level 20, `src/shared/weaponxp.ts`).
+  Attachments unlock by weapon level; camos by weapon level or challenges (kills, headshots, longshots). Gold needs 150 kills, Diamond needs 300 kills and prestige.
+- **Prestige**: at max level you can reset to level 1 for a prestige badge (up to 10), the Elite outfit and access to Diamond camo. Weapon progress is kept. The server enforces this
   (it strips locked items from any class a client sends). Set `UNLOCK_ALL=1` in `/etc/callofjemoeder.env` to unlock everything for everyone
   (handy for a private server with friends).
 - **Ranked 2v2**: accounts only, real players only, Elo rating (K=32) with tiers Bronze to Master, rating-based matchmaking
   (`/api/ranked/find`), leaving a ranked match early counts as a loss.
 - **Leaderboard**: top ranked players and top XP.
 - Health regenerates slowly (10 HP/s) after 7 s without damage. Enemy positions are only sent to players who can see them (or a UAV shows them).
+
+## Gameplay
+
+- **Recoil** follows a fixed, learnable pattern per weapon (`src/shared/recoil.ts`); client and server run the same code. ADS and crouching tame it. Hip fire adds a random cone; aimed shots standing still have none. Shotgun pellets use a fixed ring.
+- **Movement**: Shift sprints (gun lowered, stamina bar), C while sprinting slides, jumping into a ledge up to 2.45 m mantles onto it.
+- **Damage zones**: head (weapon multiplier), chest ×1, legs ×0.75. Bullets go through thin cover (fences, holo panels, crates) with reduced damage. Concrete and metal stop them.
+- Getting hit makes your aim flinch. Below 40% HP the screen blurs and desaturates and you hear a heartbeat.
+- **Sound**: gunshots get quieter, duller and delayed with distance, and they echo indoors. Carpet, snow and sand patches muffle footsteps.
+- **Bots** take cover, flank, throw grenades, investigate gunfire and sprinting, fire in bursts, react with a delay and miss more at first.
+- **Match**: a kill cam (a server recording, over your killer's shoulder; Space skips it), then you spectate teammates (Space cycles). At the end there is a Play of the Game, awards and a stats table.
+- **Ping** (Z or middle mouse) marks a spot or an enemy for your team. The pause menu has a Players tab to mute (chat and pings) or report someone.
+- **F9** shows the server's hit log: for every shot, hit, miss (and by how much), or blocked by what.
+- Settings has graphics presets (Low to Ultra: render scale, shadows and their resolution, effects detail, lamp lights) and the server/region picker.
 
 ## Reconnect, friends, backups
 

@@ -118,13 +118,45 @@ export class Hud {
     });
   }
 
-  /** What the player sees at screen centre: hip-fire crosshair, red-dot sight, iron-sight cross, or a full scope. */
-  setAim(mode: 'hip' | 'dot' | 'iron' | 'scope'): void {
+  /** What the player sees at screen centre: hip-fire crosshair, red-dot sight, iron-sight cross, a full scope, or nothing (sprinting). */
+  setAim(mode: 'hip' | 'dot' | 'iron' | 'scope' | 'none'): void {
     const b = document.body.classList;
     b.toggle('scoped', mode === 'scope');
     b.toggle('ret-dot', mode === 'dot');
     b.toggle('ret-iron', mode === 'iron');
     $('crosshair').style.opacity = mode === 'hip' ? '1' : '0';
+  }
+
+  /** Low health: blurred, desaturated edges and a red pulse, stronger the closer to death (0 = healthy .. 1 = nearly dead). */
+  setLowHealth(k: number): void {
+    const v = k.toFixed(2);
+    if (this.cache.get('lowhp') === v) return;
+    this.cache.set('lowhp', v);
+    const el = $('lowhp');
+    el.style.opacity = v;
+    el.style.setProperty('--blur', `${(k * 6).toFixed(1)}px`);
+    document.body.classList.toggle('critical', k > 0.55);
+  }
+
+  /** Stamina bar (only while it is not full). */
+  setStamina(st: number): void {
+    const v = st >= 0.999 ? '' : `${Math.round(st * 100)}`;
+    if (this.cache.get('stam') === v) return;
+    this.cache.set('stam', v);
+    const bar = $('stam');
+    show(bar, v !== '');
+    (bar.firstElementChild as HTMLElement).style.width = `${v || 100}%`;
+    bar.classList.toggle('low', st < 0.2);
+  }
+
+  /** Big label during the kill cam / play of the game / spectating ('' hides it). */
+  setReplayLabel(html: string): void {
+    if (this.cache.get('replay') === html) return;
+    this.cache.set('replay', html);
+    const el = $('replaytag');
+    el.innerHTML = html;
+    show(el, html !== '');
+    document.body.classList.toggle('replay', html !== '');
   }
 
   /** Connection quality hint (shown when the link is jittery or stalled). */

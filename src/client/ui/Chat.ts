@@ -8,8 +8,11 @@ export class Chat {
   private readonly log = $('chatlog');
   private readonly box = $<HTMLInputElement>('chatinput');
 
+  /** Muted players' messages are hidden (set by the players panel). */
+  isMuted: (id: number) => boolean = () => false;
+
   constructor(private readonly net: Connection, roster: Roster, private readonly input: Input) {
-    net.on('chat', (m) => this.add(`${roster.nameOf(m.id)}: ${m.m}`, TEAMS[roster.teamOf(m.id)].css));
+    net.on('chat', (m) => { if (!this.isMuted(m.id)) this.add(`${roster.nameOf(m.id)}: ${m.m}`, TEAMS[roster.teamOf(m.id)].css); });
     net.on('sys', (m) => this.add(m.m, '#9fb3c8'));
     input.events.on('chat', () => this.open());
     this.box.addEventListener('keydown', (e) => {
