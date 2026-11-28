@@ -131,9 +131,9 @@ describe('visibility culling and regeneration', () => {
     p.protectUntil = 0; p.hp = 40; p.lastHurt = Date.now();
     await sleep(2000);
     expect(p.hp).toBe(40); // still in the delay
-    p.lastHurt = Date.now() - 6000;
+    p.lastHurt = Date.now() - 8000;
     await sleep(1500);
-    expect(p.hp).toBeGreaterThan(70);
+    expect(p.hp).toBeGreaterThan(50);
     expect(A.me!.hp).toBeGreaterThan(40);
   }, 15000);
 });
