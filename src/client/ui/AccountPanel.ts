@@ -1,3 +1,4 @@
+import { tierFor } from '@shared/ranks';
 import { levelFor, levelProgress, xpForLevel, MAX_LEVEL } from '@shared/progression';
 import type { Account } from '../net/Account';
 import { $, show } from './dom';
@@ -37,6 +38,9 @@ export class AccountPanel {
     $('lvl').textContent = String(lvl);
     $('acct-who').textContent = p.name;
     $('xpnum').textContent = lvl >= MAX_LEVEL ? `${p.xp} XP · MAX` : `${p.xp - xpForLevel(lvl)} / ${xpForLevel(lvl + 1) - xpForLevel(lvl)} XP to level ${lvl + 1} · ${p.wins}W ${p.losses}L · ${p.kills}K ${p.deaths}D`;
+    const tier = tierFor(p.mmr), badge = $('rankbadge');
+    badge.textContent = p.rankedGames > 0 ? `${tier.name.toUpperCase()} ${p.mmr}` : 'UNRANKED';
+    badge.style.color = p.rankedGames > 0 ? tier.color : '#8fa0b3';
     $('xpfill').style.width = `${Math.round(levelProgress(p.xp) * 100)}%`;
   }
 }

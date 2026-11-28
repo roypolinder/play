@@ -62,7 +62,9 @@ export type ServerMsg =
   | { t: 'streak'; id: StreakId; ready: boolean }
   /** An airstrike is inbound: target point and the direction of the bombing run. */
   | { t: 'strike'; by: number; team: TeamId; x: number; z: number; dx: number; dz: number; ms: number }
-  | { t: 'over'; team: TeamId; ms: number }
+  | { t: 'over'; team: TeamId; ms: number; mvp: string; mvpKills: number }
+  /** Ranked result: new rating and the change. */
+  | { t: 'rank'; mmr: number; delta: number }
   | { t: 'newround'; map: MapId }
   /** Waiting for a full lobby of real players. */
   | { t: 'wait'; have: number; need: number }

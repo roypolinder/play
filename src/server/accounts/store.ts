@@ -6,9 +6,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AuthResult, Profile } from '@shared/api';
+import type { AuthResult, LeaderRow, Profile } from '@shared/api';
 import { DEFAULT_CLASSES, sanitizeLoadout } from '@shared/loadout';
 import { levelFor } from '@shared/progression';
+import { START_MMR } from '@shared/ranks';
 
 const scrypt = promisify(crypto.scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 const NAME_RE = /^[A-Za-z0-9_.-]{3,16}$/;
@@ -19,6 +20,7 @@ export const MAX_SAVED_CLASSES = 5;
 interface Account {
   name: string; salt: string; hash: string; created: number;
   xp: number; kills: number; deaths: number; wins: number; losses: number;
+  mmr?: number; rGames?: number; rWins?: number;
   classes: unknown[] | null;
 }
 interface Db { accounts: Record<string, Account>; sessions: Record<string, { key: string; exp: number }> }
@@ -52,7 +54,7 @@ export class AccountStore {
   }
 
   private profile(a: Account): Profile {
-    return { name: a.name, xp: a.xp, level: levelFor(a.xp), kills: a.kills, deaths: a.deaths, wins: a.wins, losses: a.losses, classes: a.classes };
+    return { name: a.name, xp: a.xp, level: levelFor(a.xp), kills: a.kills, deaths: a.deaths, wins: a.wins, losses: a.losses, mmr: a.mmr ?? START_MMR, rankedGames: a.rGames ?? 0, classes: a.classes };
   }
 
   private issue(key: string): string {
@@ -94,6 +96,30 @@ export class AccountStore {
     const s = this.db.sessions[sha(token)];
     if (!s || s.exp < Date.now() || !this.db.accounts[s.key]) return null;
     return s.key;
+  }
+
+  mmrOf(key: string): number { return this.db.accounts[key]?.mmr ?? START_MMR; }
+  levelOf(key: string): number { const a = this.db.accounts[key]; return a ? levelFor(a.xp) : 1; }
+
+  /** Apply a ranked result; returns the new rating. */
+  applyRanked(key: string, delta: number, won: boolean): number {
+    const a = this.db.accounts[key];
+    if (!a) return START_MMR;
+    a.mmr = Math.max(0, (a.mmr ?? START_MMR) + delta);
+    a.rGames = (a.rGames ?? 0) + 1;
+    if (won) a.rWins = (a.rWins ?? 0) + 1;
+    this.save();
+    return a.mmr;
+  }
+
+  /** Top players: by rating (ranked games only) and by XP. */
+  leaderboard(limit = 20): { ranked: LeaderRow[]; xp: LeaderRow[] } {
+    const all = Object.values(this.db.accounts);
+    const row = (a: Account): LeaderRow => ({ name: a.name, mmr: a.mmr ?? START_MMR, level: levelFor(a.xp), xp: a.xp, wins: a.wins, kills: a.kills, rankedGames: a.rGames ?? 0 });
+    return {
+      ranked: all.filter((a) => (a.rGames ?? 0) > 0).sort((x, y) => (y.mmr ?? START_MMR) - (x.mmr ?? START_MMR)).slice(0, limit).map(row),
+      xp: [...all].sort((x, y) => y.xp - x.xp).slice(0, limit).map(row),
+    };
   }
 
   logout(token: string): void { delete this.db.sessions[sha(token)]; this.save(); }

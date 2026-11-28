@@ -32,6 +32,7 @@ import { ClassEditor } from './ui/ClassEditor';
 import { MapPicker } from './ui/MapPicker';
 import { fetchRoomInfo } from './net/roomInfo';
 import { Account } from './net/Account';
+import { MAX_LEVEL } from '@shared/progression';
 import type { JoinMode } from './ui/Lobby';
 import { AccountPanel } from './ui/AccountPanel';
 import { TouchControls } from './ui/TouchControls';
@@ -73,6 +74,8 @@ export class Game {
   private uavUntil = 0;
   private jamUntil = 0;
   private killerId = 0;
+  private matchXp = 0;
+  private rankDelta: number | null = null;
   private stepSoundTimer = 0;
   private roundOver = false;
   private deathAt = 0;
@@ -93,6 +96,7 @@ export class Game {
     this.screens = new Screens(this.classes, {
       onJoin: (name, room, mode) => this.join(name, room, mode),
       onResume: () => this.input.requestLock(),
+      onRanked: () => void this.playRanked(),
       onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.scheduleRoomCheck(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
     bindSettingsPanel(s);
@@ -133,6 +137,9 @@ export class Game {
     this.input.events.on('scoreboard', (down) => this.scoreboard.show(down));
 
     new AccountPanel(this.account, () => this.pullAccountClasses());
+    this.account.events.on('change', () => this.syncLevel());
+    void fetch('/api/info').then((r) => r.json()).then((i: { unlockAll: boolean }) => { this.unlockAll = i.unlockAll; this.syncLevel(); }).catch(() => {});
+    this.syncLevel();
     void this.account.restore().then(() => this.pullAccountClasses());
     this.classes.onChange((l) => {
       if (this.account.profile) void this.account.saveClasses(this.classes.all);
@@ -244,7 +251,10 @@ export class Game {
     net.on('over', (m) => {
       this.roundOver = true;
       this.input.clearHeld();
-      this.hud.banner(`<span style="color:${TEAMS[m.team].css}">${TEAMS[m.team].name} WIN!</span><small>Next round starting…</small>`);
+      const sum = [m.mvp ? `MVP ${esc(m.mvp)} · ${m.mvpKills} kills` : '', this.matchXp ? `+${this.matchXp} XP` : ''].filter(Boolean).join('  ·  ');
+      this.hud.banner(`<span style="color:${TEAMS[m.team].css}">${TEAMS[m.team].name} WIN!</span><small>Next round starting…</small><span class="sum" id="sum">${sum}</span>`);
+      this.matchXp = 0;
+      setTimeout(() => { if (this.rankDelta !== null) { const s = document.getElementById('sum'); if (s) s.textContent += `  ·  RANK ${this.rankDelta >= 0 ? '+' : ''}${this.rankDelta}`; this.rankDelta = null; } }, 400);
       this.scoreboard.pin(true);
     });
     net.on('newround', (m) => {
@@ -253,7 +263,8 @@ export class Game {
     });
     net.on('err', (m) => { this.lastError = m.m; });
     net.on('wait', (m) => this.hud.banner(`WAITING FOR PLAYERS ${m.have}/${m.need}<small>The match starts when the lobby is full</small>`));
-    net.on('prog', (m) => { this.account.setXp(m.xp); this.hud.notice(`+${m.gained} XP`, 1500); });
+    net.on('prog', (m) => { this.matchXp += m.gained; this.account.setXp(m.xp); this.hud.notice(`+${m.gained} XP`, 1500); });
+    net.on('rank', (m) => { this.rankDelta = m.delta; if (this.account.profile) this.account.setRank(m.mmr); });
     net.on('ping', (m) => net.send({ t: 'pong', n: m.n }));
     net.onClose((wasOpen) => {
       this.endSession();
@@ -264,6 +275,29 @@ export class Game {
   }
 
   /** After signing in: use the saved classes from the account, or upload the local ones if it has none yet. */
+  private unlockAll = false;
+  private lastLevel = 0;
+
+  /** Everything unlocked on this server, or the account's level (guests are level 1). */
+  private syncLevel(): void {
+    const lvl = this.unlockAll ? MAX_LEVEL : (this.account.profile?.level ?? 1);
+    if (this.lastLevel && lvl > this.lastLevel && this.net.connected) this.hud.notice(`LEVEL UP! ${lvl}: new gear unlocked`, 4000);
+    this.lastLevel = lvl;
+    this.classes.setLevel(lvl);
+  }
+
+  private async playRanked(): Promise<void> {
+    if (!this.account.profile) { this.screens.error('Ranked needs an account. Register or sign in first.'); return; }
+    this.screens.error('Finding a ranked match…', false);
+    try {
+      const r = await fetch('/api/ranked/find', { headers: { Authorization: `Bearer ${this.account.token}` }, cache: 'no-store' });
+      if (!r.ok) { this.screens.error('Could not start matchmaking.'); return; }
+      const { room } = (await r.json()) as { room: string };
+      $<HTMLInputElement>('room').value = room;
+      this.join(this.account.profile.name, room, { ranked: true } as JoinMode);
+    } catch { this.screens.error('Could not reach the server.'); }
+  }
+
   private pullAccountClasses(): void {
     const p = this.account.profile;
     if (!p) return;

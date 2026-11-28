@@ -54,6 +54,7 @@
         <button id="nav-home" class="navbtn on">HOME</button>
         <button id="nav-play" class="navbtn">CUSTOM GAME</button>
         <button id="nav-class" class="navbtn">CREATE A CLASS</button>
+        <button id="nav-board" class="navbtn">LEADERBOARD</button>
         <button id="nav-settings" class="navbtn">SETTINGS</button>
         <button id="nav-leave" class="navbtn hidden">LEAVE GAME</button>
       </nav>
@@ -74,7 +75,7 @@
           <div id="acct-msg">Sign in to save your XP and classes.</div>
         </div>
         <div id="acct-user" class="hidden">
-          <div class="row"><span id="lvl">1</span><b id="acct-who"></b><span id="xpnum"></span><button id="acct-logout">Sign out</button></div>
+          <div class="row"><span id="lvl">1</span><b id="acct-who"></b><span id="rankbadge"></span><span id="xpnum"></span><button id="acct-logout">Sign out</button></div>
           <div id="xpbar"><div id="xpfill"></div></div>
         </div>
       </div>
@@ -83,6 +84,7 @@
       <label>Bot difficulty <select id="h-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
       <div id="modes">
         <button id="go-bots" class="modecard"><b>PLAY VS BOTS</b><span>Instant action. Bots fill the teams. Share the room code to party up with friends.</span></button>
+        <button id="go-ranked" class="modecard ranked"><b>RANKED 2v2</b><span id="ranked-sub">Competitive. Real players only, rating-based matchmaking. Needs an account.</span></button>
         <button id="go-quick" class="modecard"><b>QUICK MATCH</b><span>Random players. Real players only: the match starts when the 2v2 lobby is full.</span></button>
         <button id="go-custom" class="modecard"><b>CUSTOM GAME</b><span>1v1, 2v2, 3v3, 4v4. Private codes, public browser, bots on or off.</span></button>
       </div>
@@ -113,6 +115,8 @@
       <h2 class="spaced">PUBLIC GAMES</h2>
       <div id="lobbylist"><div class="empty">Loading…</div></div>
     </section>
+
+    <section id="p-board" class="panel wide hidden"><h2>LEADERBOARD</h2><div id="lbbox"></div></section>
 
     <section id="p-class" class="panel wide hidden"></section>
 

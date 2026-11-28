@@ -1,23 +1,26 @@
 import type { ClassEditor } from './ClassEditor';
 import { $, show } from './dom';
 import type { Difficulty } from '@shared/lobby';
+import { Leaderboard } from './Leaderboard';
 import { Lobby, randomCode, type JoinMode } from './Lobby';
 
-type Panel = 'home' | 'play' | 'class' | 'settings';
+type Panel = 'home' | 'play' | 'class' | 'board' | 'settings';
 
 export interface ScreenCallbacks {
   onJoin(name: string, room: string, mode?: JoinMode): void;
   onResume(): void;
+  onRanked(): void;
   onLeave(): void;
 }
 
 /** Main menu / pause menu navigation. The same screen serves both: nav buttons differ when in a match. */
 export class Screens {
   private readonly root = $('screens');
-  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), settings: $('p-settings') };
-  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), settings: $('nav-settings') };
+  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), board: $('p-board'), settings: $('p-settings') };
+  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), board: $('nav-board'), settings: $('nav-settings') };
   private inGame = false;
   private readonly lobby: Lobby;
+  private readonly board = new Leaderboard();
 
   constructor(private readonly classes: ClassEditor, cb: ScreenCallbacks, defaults: { name: string; room: string }) {
     for (const p of Object.keys(this.navs) as Panel[]) this.navs[p].onclick = () => this.panel(p);
@@ -42,6 +45,7 @@ export class Screens {
       room.value = q.room;
       cb.onJoin(name.value, q.room, q.mode);
     };
+    $('go-ranked').onclick = () => cb.onRanked();
     $('go-custom').onclick = () => this.panel('play');
     $('private').onclick = () => { room.value = randomCode(); };
     $('copy').onclick = async () => {
@@ -58,6 +62,7 @@ export class Screens {
     for (const k of Object.keys(this.panels) as Panel[]) { show(this.panels[k], k === p); this.navs[k].classList.toggle('on', k === p); }
     if (p === 'home') this.refreshSummary();
     if (p === 'play') this.lobby.start(); else this.lobby.stop();
+    if (p === 'board') void this.board.refresh();
   }
 
   /** Show the menu. `inGame` swaps PLAY for RESUME/LEAVE and dims the live game behind it. */

@@ -8,6 +8,7 @@ import type { TeamId } from '@shared/teams';
 import type { WeaponId } from '@shared/weapons';
 import { XP } from '@shared/progression';
 import { awardStreaks } from './streaks';
+import { settleRanked } from './ranked';
 import type { Player } from '../Player';
 import type { Room } from '../Room';
 
@@ -106,7 +107,9 @@ export function tickMatch(room: Room, now: number): void {
     if (win >= 0) {
       room.state = 'over';
       room.nextRoundAt = now + 8000;
-      room.broadcast({ t: 'over', team: win as TeamId, ms: 8000 });
+      const best = [...room.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
+      room.broadcast({ t: 'over', team: win as TeamId, ms: 8000, mvp: best?.name ?? '', mvpKills: best?.kills ?? 0 });
+      settleRanked(room, win);
       if (room.accounts) for (const p of room.players.values()) {
         if (!p.account) continue;
         const won = p.team === win, gained = XP.played + (won ? XP.win : 0);

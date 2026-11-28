@@ -48,6 +48,12 @@ export class Account {
     this.events.emit('change', this.profile);
   }
 
+  setRank(mmr: number): void {
+    if (!this.profile) return;
+    this.profile = { ...this.profile, mmr, rankedGames: this.profile.rankedGames + 1 };
+    this.events.emit('change', this.profile);
+  }
+
   async saveClasses(classes: unknown[]): Promise<void> {
     if (!this.token) return;
     try { await fetch('/api/classes', { method: 'PUT', headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ classes }) }); } catch { /* retried on next change */ }

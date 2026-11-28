@@ -17,6 +17,8 @@ export interface Config {
   afkKickMs: number;
   /** Where accounts.json lives; empty = keep accounts in memory only. */
   dataDir: string;
+  /** Everything is unlocked for everybody (testing, or a private server of friends). */
+  unlockAll: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -31,5 +33,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     scoreLimit: num(env.KILL_LIMIT, 30),
     afkKickMs: num(env.AFK_KICK_MS, 120_000),
     dataDir: env.DATA_DIR ?? 'data',
+    unlockAll: env.UNLOCK_ALL === '1',
   };
 }

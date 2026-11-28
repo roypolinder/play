@@ -1,5 +1,6 @@
 import { ATTACHMENTS, type AttachmentId } from '@shared/attachments';
 import { store } from '../core/storage';
+import { ATTACHMENT_LEVEL, STREAK_LEVEL, WEAPON_LEVEL, applyUnlocks, perkLevel } from '@shared/unlocks';
 import { LETHALS, type LethalId } from '@shared/equipment';
 import { cloneLoadout, DEFAULT_CLASSES, effectiveStats, sanitizeLoadout, type Loadout } from '@shared/loadout';
 import { PERK_TIERS } from '@shared/perks';
@@ -15,6 +16,8 @@ const SLOTS = 5;
 export class ClassEditor {
   private classes: Loadout[];
   private sel: number;
+  /** Player level (or MAX when everything is unlocked): locked items are shown but can't be picked. */
+  private level = 0; // unknown until the first setLevel()
   private listeners: ((l: Loadout, index: number) => void)[] = [];
 
   constructor(private readonly root: HTMLElement) {
@@ -36,6 +39,14 @@ export class ClassEditor {
     this.render();
     this.notify();
   }
+  setLevel(level: number): void {
+    if (level === this.level) return;
+    this.level = level;
+    this.classes = this.classes.map((c) => applyUnlocks(c, level));
+    this.save();
+    this.render();
+    this.notify();
+  }
   get all(): Loadout[] { return this.classes; }
 
   get active(): Loadout { return this.classes[this.sel] as Loadout; }
@@ -47,7 +58,7 @@ export class ClassEditor {
   }
   private notify(): void { for (const fn of this.listeners) fn(this.active, this.sel); }
   private commit(): void {
-    this.classes[this.sel] = sanitizeLoadout(this.active);
+    this.classes[this.sel] = applyUnlocks(sanitizeLoadout(this.active), this.level);
     this.save();
     this.render();
     this.notify();
@@ -129,7 +140,8 @@ export class ClassEditor {
     c1.appendChild(el('h3', '', 'PRIMARY WEAPON'));
     for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'primary')) {
       const w = WEAPONS[id];
-      c1.appendChild(this.opt(w.name, null, l.primary === id, false, () => { l.primary = id as WeaponId; l.att = []; this.commit(); }, w.cat));
+      const lv = WEAPON_LEVEL[id];
+      c1.appendChild(this.opt(w.name, lv > this.level ? `Unlocks at level ${lv}` : null, l.primary === id, lv > this.level, () => { l.primary = id as WeaponId; l.att = []; this.commit(); }, lv > this.level ? `LVL ${lv}` : w.cat));
     }
     c1.appendChild(el('h3', '', `ATTACHMENTS (${l.att.length}/2)`));
     const cat = WEAPONS[l.primary].cat;
@@ -137,10 +149,11 @@ export class ClassEditor {
     if (!avail.length) c1.appendChild(el('p', 'hint', 'No attachments for this weapon.'));
     for (const a of avail) {
       const on = l.att.includes(a.id);
-      c1.appendChild(this.opt(a.name, a.desc, on, !on && l.att.length >= 2, () => {
+      const lv = ATTACHMENT_LEVEL[a.id];
+      c1.appendChild(this.opt(a.name, lv > this.level ? `Unlocks at level ${lv}` : a.desc, on, lv > this.level || (!on && l.att.length >= 2), () => {
         l.att = on ? l.att.filter((x) => x !== a.id) : [...l.att, a.id as AttachmentId];
         this.commit();
-      }));
+      }, lv > this.level ? `LVL ${lv}` : undefined));
     }
     grid.appendChild(c1);
 
@@ -148,7 +161,8 @@ export class ClassEditor {
     c2.appendChild(el('h3', '', 'SECONDARY'));
     for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'secondary')) {
       const w = WEAPONS[id];
-      c2.appendChild(this.opt(w.name, `${w.dmg} dmg · ${w.mag} rounds`, l.secondary === id, false, () => { l.secondary = id as WeaponId; this.commit(); }, w.cat));
+      const lv = WEAPON_LEVEL[id];
+      c2.appendChild(this.opt(w.name, lv > this.level ? `Unlocks at level ${lv}` : `${w.dmg} dmg · ${w.mag} rounds`, l.secondary === id, lv > this.level, () => { l.secondary = id as WeaponId; this.commit(); }, lv > this.level ? `LVL ${lv}` : w.cat));
     }
     c2.appendChild(el('h3', '', 'LETHAL'));
     for (const e of Object.values(LETHALS)) {
@@ -162,17 +176,19 @@ export class ClassEditor {
     PERK_TIERS.forEach((tier, ti) => {
       c3.appendChild(el('h3', '', `PERK ${ti + 1}`));
       for (const p of tier) {
-        c3.appendChild(this.opt(p.name, p.desc, l.perks[ti] === p.id, false, () => { l.perks[ti] = p.id; this.commit(); }));
+        const lv = perkLevel(ti, p.id);
+        c3.appendChild(this.opt(p.name, lv > this.level ? `Unlocks at level ${lv}` : p.desc, l.perks[ti] === p.id, lv > this.level, () => { l.perks[ti] = p.id; this.commit(); }, lv > this.level ? `LVL ${lv}` : undefined));
       }
     });
     c3.appendChild(el('h3', '', `SCORESTREAKS (${l.streaks.length}/${MAX_STREAKS})`));
     for (const id of [...STREAK_IDS].sort((a, b) => STREAKS[a].kills - STREAKS[b].kills)) {
       const s = STREAKS[id];
       const on = l.streaks.includes(id);
-      c3.appendChild(this.opt(`${s.name}`, s.desc, on, !on && l.streaks.length >= MAX_STREAKS, () => {
+      const lv = STREAK_LEVEL[id];
+      c3.appendChild(this.opt(`${s.name}`, lv > this.level ? `Unlocks at level ${lv}` : s.desc, on, lv > this.level || (!on && l.streaks.length >= MAX_STREAKS), () => {
         l.streaks = on ? l.streaks.filter((x) => x !== id) : [...l.streaks, id as StreakId];
         this.commit();
-      }, `${s.kills} kills`));
+      }, lv > this.level ? `LVL ${lv}` : `${s.kills} kills`));
     }
     c3.appendChild(el('p', 'hint', 'Streaks are earned by kills without dying. Class changes apply the next time you spawn.'));
     grid.appendChild(c3);

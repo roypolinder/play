@@ -226,3 +226,13 @@ body.touch #acct input{width:100px}
 .lobrow span{color:#9fb0c2}.lobrow .cnt{color:#fff;font-weight:700}
 .lobrow button{padding:6px 14px;font-size:12px}
 #banner small{display:block;font-size:14px;letter-spacing:2px;margin-top:6px}
+
+/* ranked + leaderboard */
+.modecard.ranked{border-left-color:#ff5a8a}
+#rankbadge{font-size:12px;font-weight:800;letter-spacing:2px;padding:3px 8px;border:1px solid currentColor}
+.t-bronze{color:#c58b5a}.t-silver{color:#c3ccd6}.t-gold{color:#ffc83d}.t-platinum{color:#5fe0d0}.t-diamond{color:#6aa8ff}.t-master{color:#ff5a8a}
+#lbbox h3{font-size:13px;letter-spacing:3px;color:var(--acc);margin:6px 0}
+#lbbox h3.spaced{margin-top:22px}
+.lbrow{display:grid;grid-template-columns:44px 1fr auto auto;gap:10px;padding:7px 10px;border-bottom:1px solid #222b36;font-size:13px;align-items:center}
+.lbrow .pos{color:#8fa0b3}.lbrow span{color:#9fb0c2}.lbrow .tier{font-weight:800;letter-spacing:1px}
+#banner .sum{display:block;margin-top:10px;font-size:15px;letter-spacing:2px;color:#ffd9b3}

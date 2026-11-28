@@ -63,3 +63,13 @@ Guests can still play without an account.
 - **Quick Match**: joins a public real-player lobby, or opens a 2v2 and waits until it is full. No bots.
 - **Custom Game**: choose 1v1 / 2v2 / 3v3 / 4v4 (or an open room), score limit, map, bots on/off, public or private.
   Without bots a match only starts when every slot is a real player. Public games appear in the browser.
+
+## Progression, ranked, leaderboard
+
+- Weapons, attachments, perks and streaks unlock with level (`src/shared/unlocks.ts`). Guests are level 1. The server enforces this
+  (it strips locked items from any class a client sends). Set `UNLOCK_ALL=1` in `/etc/callofjemoeder.env` to unlock everything for everyone
+  (handy for a private server with friends).
+- **Ranked 2v2**: accounts only, real players only, Elo rating (K=32) with tiers Bronze to Master, rating-based matchmaking
+  (`/api/ranked/find`), leaving a ranked match early counts as a loss.
+- **Leaderboard**: top ranked players and top XP.
+- Health regenerates after 5 s without damage. Enemy positions are only sent to players who can see them (or a UAV shows them).

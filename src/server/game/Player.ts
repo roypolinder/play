@@ -24,6 +24,7 @@ export class Player implements MoveState {
   /** Account key when logged in (stats and XP are saved), else null. */
   account: string | null = null;
   isBot = false;
+  rankedSettled = false;
   /** Anti-wallhack: when each other player was last visible to this one (server time). */
   seen = new Map<number, number>();
   lastHurt = 0;

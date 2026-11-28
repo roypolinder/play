@@ -24,7 +24,12 @@ export interface Profile {
   deaths: number;
   wins: number;
   losses: number;
+  mmr: number;
+  rankedGames: number;
   /** Saved classes (already sanitised), or null if none saved yet. */
   classes: unknown[] | null;
 }
 export interface AuthResult { token: string; profile: Profile }
+
+export interface LeaderRow { name: string; mmr: number; level: number; xp: number; wins: number; kills: number; rankedGames: number }
+export interface ServerInfo { unlockAll: boolean }

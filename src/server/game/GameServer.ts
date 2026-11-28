@@ -1,7 +1,8 @@
 /** Owns rooms; routes validated client messages to the game systems; drives the tick loop. */
 import type { ClientMsg } from '@shared/protocol';
 import { SNAPSHOT_MS } from '@shared/constants';
-import { sanitizeLoadout } from '@shared/loadout';
+import { sanitizeLoadout, type Loadout } from '@shared/loadout';
+import { applyUnlocks } from '@shared/unlocks';
 import { sanitizeSettings, type LobbyEntry } from '@shared/lobby';
 import { isMapChoice } from '@shared/maps';
 import type { RoomInfo } from '@shared/api';
@@ -17,6 +18,7 @@ import { useStreak } from './systems/streaks';
 import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
 import { sendSnapshots } from './systems/snapshot';
 import { balanceBots, freeSlotFor, humans, tickBots } from './systems/bots';
+import { forfeit } from './systems/ranked';
 
 function cleanName(s: string): string {
   const out = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
@@ -27,7 +29,7 @@ export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs'>, readonly accounts: AccountStore | null = null) {
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll'>, readonly accounts: AccountStore | null = null) {
     this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts);
   }
 
@@ -39,6 +41,8 @@ export class GameServer {
   }
 
   /** Read-only room summary for the menu (does not create the room). */
+  get unlockAll(): boolean { return this.cfg.unlockAll; }
+
   roomInfo(name: string): RoomInfo {
     const room = this.rooms.rooms.get(name);
     if (!room) return { exists: false, max: this.cfg.maxPerRoom };
@@ -89,7 +93,7 @@ export class GameServer {
       case 'use': p.lastActive = now; useStreak(p.room, p, msg.yaw, msg.pitch, now); break;
       case 'r': p.lastActive = now; if (p.alive) startReload(p, now); break;
       case 'w': p.lastActive = now; switchSlot(p, msg.i, now); break;
-      case 'loadout': p.pending = sanitizeLoadout(msg.l); break; // applies on next spawn
+      case 'loadout': p.pending = this.allowed(p.account, msg.l); break; // applies on next spawn
       case 'pong':
         if (msg.n === p.pingN && p.pingSent) { p.rtt = p.rtt * 0.7 + (now - p.pingSent) * 0.3; p.pingSent = 0; }
         break;
@@ -106,15 +110,44 @@ export class GameServer {
     }
   }
 
+  /** Sanitise a class and drop everything this player has not unlocked yet. */
+  private allowed(account: string | null, raw: unknown): Loadout {
+    const l = sanitizeLoadout(raw);
+    if (this.cfg.unlockAll) return l;
+    return applyUnlocks(l, account ? (this.accounts?.levelOf(account) ?? 1) : 1);
+  }
+
+  /** Ranked matchmaking: a waiting ranked room with a similar rating, or a fresh code to open a new one. */
+  findRanked(key: string): { room: string; isNew: boolean } {
+    const mmr = this.accounts?.mmrOf(key) ?? 1000;
+    let best: { name: string; gap: number } | null = null;
+    for (const r of this.rooms.rooms.values()) {
+      if (!r.settings.ranked || r.state !== 'wait' || humans(r).length >= r.capacity) continue;
+      if (humans(r).some((p) => p.account === key)) continue;
+      const rm = humans(r).map((p) => this.accounts?.mmrOf(p.account ?? '') ?? 1000);
+      const gap = Math.abs(rm.reduce((a, b) => a + b, 0) / Math.max(1, rm.length) - mmr);
+      if (gap <= 350 && (!best || gap < best.gap)) best = { name: r.name, gap };
+    }
+    if (best) return { room: best.name, isNew: false };
+    return { room: 'r' + Math.random().toString(36).slice(2, 8), isNew: true };
+  }
+
   private join(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): void {
-    const settings = sanitizeSettings(msg.mode, this.cfg.maxPerRoom, this.cfg.scoreLimit);
+    let settings = sanitizeSettings(msg.mode, this.cfg.maxPerRoom, this.cfg.scoreLimit);
+    const key = this.accounts?.keyFor(msg.token) ?? null;
+    const wantsRanked = !!msg.mode && typeof msg.mode === 'object' && (msg.mode as { ranked?: unknown }).ranked === true;
+    if (wantsRanked) {
+      if (!key) { session.send({ t: 'err', m: 'Ranked needs an account. Sign in first.' }); session.close(); return; }
+      settings = { teamSize: 2, bots: false, scoreLimit: 20, difficulty: 'normal', isPublic: false, ranked: true };
+    }
+    const existing = this.rooms.rooms.get(msg.room);
+    if (existing?.settings.ranked && !key) { session.send({ t: 'err', m: 'This is a ranked room. Sign in to join.' }); session.close(); return; }
     const room = this.rooms.getOrCreate(msg.room, settings, isMapChoice(msg.map) ? msg.map : 'rotate');
     if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }
     if (!freeSlotFor(room)) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
-    const key = this.accounts?.keyFor(msg.token) ?? null;
     if (key && [...room.players.values()].some((q) => q.account === key)) { session.send({ t: 'err', m: 'This account is already in the room.' }); session.close(); return; }
     const name = key ? (this.accounts?.displayName(key) ?? cleanName(msg.name)) : cleanName(msg.name);
-    const p = new Player(room.nextId++, session, room, name, pickTeam(room), sanitizeLoadout(msg.loadout));
+    const p = new Player(room.nextId++, session, room, name, pickTeam(room), this.allowed(key, msg.loadout));
     p.account = key;
     session.player = p;
     room.players.set(p.id, p);
@@ -132,6 +165,7 @@ export class GameServer {
     const p = session.player;
     if (!p) return;
     const room = p.room;
+    forfeit(room, p);
     room.players.delete(p.id);
     if (humans(room).length === 0) { room.players.clear(); this.rooms.removeIfEmpty(room); return; }
     balanceBots(room);
