@@ -120,6 +120,7 @@ export class TouchControls {
     this.button('gren', 'G', () => i.events.emit('grenade', undefined));
     this.button('strike', '★', () => i.events.emit('streak', undefined));
     this.button('swap', '⇄', () => i.events.emit('cycle', 1));
+    this.button('use', 'USE', () => { i.touchUse = true; }, () => { i.touchUse = false; });
     this.button('menu', '☰', () => actions.menu());
     this.button('chat', 'CHAT', () => actions.chat());
     this.button('score', 'TAB', () => i.events.emit('scoreboard', true), () => i.events.emit('scoreboard', false));

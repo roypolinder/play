@@ -2,7 +2,8 @@
 
 Multiplayer arena FPS in the browser (desktop and phone): Team Deathmatch on 4 themed maps, create-a-class,
 9 weapons with attachments, perks, frag grenades and a UAV killstreak. TypeScript, Three.js client, authoritative Node.js server over WebSockets.
-All models, textures and sounds are generated in code: no asset files.
+Almost everything (soldiers, guns, textures, sounds) is generated in code. The only asset files are the house furniture
+models in `src/client/public/models/furniture` (Kenney Furniture Kit, CC0, see the licence file there).
 
 ## Develop
 ```bash
@@ -95,6 +96,23 @@ Guests can still play without an account.
 - **Ping** (Z or middle mouse) marks a spot or an enemy for your team. The pause menu has a Players tab to mute (chat and pings) or report someone.
 - **F9** shows the server's hit log: for every shot, hit, miss (and by how much), or blocked by what.
 - Settings has graphics presets (Low to Ultra: render scale, shadows and their resolution, effects detail, lamp lights) and the server/region picker.
+
+## Modes and maps
+
+- **Team Deathmatch**, **Domination**, **Search & Destroy** and **Sniper Only** (TDM where everyone's primary is the Longbow).
+  Custom games can use every mode on every map.
+- **Search & Destroy**: rounds without respawns, first to 3/4/5/6 rounds (the "score to win" setting). Attackers plant the bomb
+  at site A or B (hold F for 3 s), defenders defuse it (hold F for 6 s) or run out the 2 minute clock. Sides swap at half time.
+  Someone who joins more than 15 s into a round spectates until the next one. Bots play the objective.
+- **Old Town** is built for S&D: furnished houses with rooms, windows and narrow alleys. On the other maps the outer
+  Domination points become the bomb sites.
+- Bots find their way with A* on a 0.5 m grid (`src/server/game/bots/nav.ts`), so they can move through doors and rooms.
+- Bot difficulty: easy bots react slowly, wobble when aiming and hardly control recoil; hard bots are quick and accurate.
+
+## Controls
+
+Every action can be rebound in Settings > Controls (keys, all five mouse buttons, scroll up/down; two bindings per action).
+Bindings are stored in the browser.
 
 ## Reconnect, friends, backups
 

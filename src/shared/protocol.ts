@@ -85,6 +85,8 @@ export type ClientMsg =
   | { t: 'chat'; m: string }
   /** Ping marker where you look. */
   | { t: 'mark'; yaw: number; pitch: number }
+  /** Holding the use key (plant / defuse in Search & Destroy). */
+  | { t: 'act'; on: 0 | 1 }
   /** Report a player (reason: 'cheat' | 'abuse' | 'grief'). */
   | { t: 'report'; id: number; r: 'cheat' | 'abuse' | 'grief' }
   /** Turn the server hit-confirmation log on/off for yourself. */
@@ -124,6 +126,10 @@ export type ServerMsg =
   /** Ranked result: new rating and the change. */
   | { t: 'rank'; mmr: number; delta: number }
   | { t: 'newround'; map: MapId; flags: { x: number; z: number }[] }
+  /** Search & Destroy state (per team: defenders don't learn who carries the bomb or where it was dropped). */
+  | { t: 'snd'; r: number; atk: TeamId; ph: 'live' | 'post'; left: number; carrier: number; drop: Vec3 | null; bomb: { s: 'A' | 'B'; p: Vec3; left: number } | null; prog: { k: 'plant' | 'defuse'; id: number; v: number } | null; sites: { name: 'A' | 'B'; x: number; z: number; r: number }[] }
+  /** A Search & Destroy round ended. */
+  | { t: 'sndend'; win: TeamId; why: 'elim' | 'time' | 'bomb' | 'defuse'; score: [number, number] }
   /** Waiting for a full lobby of real players. */
   | { t: 'wait'; have: number; need: number }
   /** Domination: per flag `[owner (-1 none), capture progress 0..100, team capturing (-1 none)]`. */

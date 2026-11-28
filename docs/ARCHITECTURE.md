@@ -35,7 +35,9 @@ client                                   server (30 Hz snapshots)
 | `game/systems/grenades.ts` | grenade physics + explosions |
 | `game/systems/match.ts` | teams, spawns, kills, weapon XP, kill cam, awards, play of the game, rounds |
 | `game/systems/replay.ts` | `Recorder`: 10 s ring buffer of positions/shots/kills/booms, cut into `ReplayClip`s |
-| `game/bots/ai.ts` | bot brain: roam / engage / cover / investigate / flank, hearing via `Room.noises`, grenades |
+| `game/bots/ai.ts` | bot brain: roam / engage / cover / investigate / flank, hearing via `Room.noises`, grenades, S&D objectives |
+| `game/bots/nav.ts` | walkability grid + A* paths for bots |
+| `game/systems/snd.ts` | Search & Destroy: rounds, bomb carrier/drop, plant, defuse, detonation, per-team state |
 | `game/systems/snapshot.ts` | per-player snapshots |
 | `game/systems/lagcomp.ts` | position history |
 
@@ -65,8 +67,12 @@ Shared code decides where a bullet goes: `recoilOffset(w, n)` (fixed pattern, bu
 adds the same offset itself (and anti-cheat aim checks still compare real view directions). `traceShot` walks the ray through every box
 and multiplies damage by `penMultAt` for each layer of cover passed, according to `MAT_RESIST` and the weapon's `pen`.
 
+Furniture is a box with `prop: 'furniture'` and a `model`; its size comes from `maps/furniture.ts` (measured from the .glb),
+and the client (`render/models/furniture.ts`) loads the model with GLTFLoader and scales it into the box. `decor` entries are
+models without collision. To add a model: copy the .glb to `client/public/models/furniture/` and add its size to `FURNITURE`.
+
 ## Input
-`input/Input.ts` exposes the same polled state for keyboard/mouse and touch. `ui/TouchControls.ts` (floating stick, look zone,
+Actions are rebindable (`input/bindings.ts`, stored in localStorage). `input/Input.ts` exposes the same polled state for keyboard/mouse and touch. `ui/TouchControls.ts` (floating stick, look zone,
 buttons) just writes into it, so gameplay code does not know which device is used.
 
 ## Connection quality

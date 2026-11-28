@@ -19,6 +19,7 @@ import { shoot, startReload, switchSlot } from './systems/combat';
 import { simulateGrenades, throwGrenade } from './systems/grenades';
 import { useStreak } from './systems/streaks';
 import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
+import { sendSnd, tickSnd } from './systems/snd';
 import { sendSnapshots } from './systems/snapshot';
 import { balanceBots, freeSlotFor, humans, tickBots } from './systems/bots';
 import { forfeit } from './systems/ranked';
@@ -95,6 +96,7 @@ export class GameServer {
         if (!p.isBot && !p.detachedAt && p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
       }
       tickMatch(room, now);
+      tickSnd(room, now);
       tickFlags(room, now);
       tickBots(room, now);
       room.runScheduled(now);
@@ -137,6 +139,7 @@ export class GameServer {
       case 'mark': this.mark(p, msg.yaw, msg.pitch, now); break;
       case 'report': this.report(p, msg.id, msg.r, now); break;
       case 'dbg': p.dbg = msg.on === 1; break;
+      case 'act': p.using = msg.on === 1; break;
       case 'join': break; // already joined
     }
   }
@@ -230,6 +233,7 @@ export class GameServer {
     p.tokens = 30;
     this.welcome(room, p);
     spawnPlayer(room, p);
+    sendSnd(room, Date.now(), true);
     room.broadcast(boardMsg(room));
     room.broadcast({ t: 'sys', m: `${p.name} reconnected` });
     return true;
@@ -269,6 +273,7 @@ export class GameServer {
     this.welcome(room, p);
     spawnPlayer(room, p);
     balanceBots(room);
+    sendSnd(room, Date.now(), true);
     room.broadcast(boardMsg(room));
     room.broadcast({ t: 'sys', m: `${p.name} joined` });
   }

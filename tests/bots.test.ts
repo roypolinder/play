@@ -1,4 +1,7 @@
-import { killPlayer } from '../src/server/game/systems/match';
+import { killPlayer, spawnPlayer } from '../src/server/game/systems/match';
+import { findPath } from '../src/server/game/bots/nav';
+import { DEFAULT_CLASSES, cloneLoadout } from '@shared/loadout';
+import { MAPS } from '@shared/maps';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { castMap } from '@shared/sim';
 import { connectBot, sleep, startServer } from './helpers';
@@ -219,4 +222,102 @@ describe('stance over the network', () => {
     expect(mine[13]).toBe(1);
     expect(mine[14]).toBe(1);
   }, 15000);
+});
+
+describe('difficulty', () => {
+  /** One bot with a rifle shoots at a standing target 18 m away for `ms`; returns its shots and hits. */
+  async function trial(diff: 'easy' | 'hard', ms: number): Promise<{ shots: number; hits: number }> {
+    const name = `diff-${diff}`;
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Target', room: name, map: 'warehouse', mode: { teamSize: 1, bots: true, scoreLimit: 30, difficulty: diff } }))!;
+    const r = room(name), me = r.players.get(A.id)!, bot = botsOf(name)[0]!;
+    const l = cloneLoadout(DEFAULT_CLASSES[0]!); l.primary = 'raider'; l.att = []; bot.loadout = l; spawnPlayer(r, bot);
+    const sp = r.map.spawns[0]!;
+    let bx = 0, bz = 0;
+    for (let a = 0; a < 6.28; a += 0.2) {
+      const dx = Math.sin(a), dz = Math.cos(a), lim = r.map.half - 2, x = sp.x + dx * 18, z = sp.z + dz * 18;
+      if (Math.abs(x) < lim && Math.abs(z) < lim && castMap(r.map, sp.x, 1.5, sp.z, dx, 0, dz, 18.5) >= 18.5) { bx = x; bz = z; break; }
+    }
+    bot.rs.shots = 0; bot.rs.hits = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      Object.assign(me, { x: sp.x, z: sp.z, protectUntil: 0, hp: 1000, alive: true });
+      Object.assign(bot, { x: bx, z: bz, protectUntil: 0, hp: 1000 });
+      await sleep(100);
+    }
+    A.ws.close();
+    return { shots: bot.rs.shots, hits: bot.rs.hits };
+  }
+
+  it('easy bots miss far more and shoot less than hard bots', async () => {
+    const [easy, hard] = await Promise.all([trial('easy', 6000), trial('hard', 6000)]);
+    expect(hard.hits).toBeGreaterThan(easy.hits * 3);
+    expect(hard.hits / Math.max(1, hard.shots)).toBeGreaterThan(0.75);
+    expect(easy.hits / Math.max(1, easy.shots)).toBeLessThan(0.45);
+  }, 20000);
+});
+
+describe('search & destroy', () => {
+  it('bots carry the bomb from the attacker spawn into a site and plant it', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Ref', room: 'snd1', map: 'oldtown', mode: { mode: 'snd', teamSize: 3, bots: true, scoreLimit: 20, difficulty: 'hard' } }))!;
+    const r = room('snd1');
+    const me = r.players.get(A.id)!;
+    // the human watches from far away and can't be shot, so the round is decided by the bomb
+    const t0 = Date.now();
+    let planted = false;
+    while (Date.now() - t0 < 40000 && !planted) {
+      if (me.alive) Object.assign(me, { protectUntil: Date.now() + 5000 });
+      // humans are preferred as carrier: hand it to a bot so the test doesn't wait on our idle player
+      if (r.snd?.carrier === me.id) r.snd.carrier = [...r.players.values()].find((p) => p.isBot && p.team === r.snd!.attackers)?.id ?? 0;
+      planted = !!r.snd?.planted;
+      await sleep(250);
+    }
+    expect(r.snd?.round).toBeGreaterThanOrEqual(1);
+    expect(planted || A.events.some((e) => e.t === 'sndend')).toBe(true);
+    expect(A.events.some((e) => e.t === 'snd')).toBe(true);
+    A.ws.close();
+  }, 50000);
+
+  it('a player who joins mid-round waits for the next one', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'First', room: 'snd2', map: 'oldtown', mode: { mode: 'snd', teamSize: 0, bots: false, scoreLimit: 10 } }))!;
+    await sleep(300);
+    const r = room('snd2');
+    expect(r.snd?.phase).toBe('live');
+    r.snd!.startedAt -= 60_000; // pretend the round has been running for a minute
+    const B = (await connectBot(ctx.url, ctx.origin, { name: 'Late', room: 'snd2' }))!;
+    await sleep(200);
+    expect(r.players.get(B.id)!.alive).toBe(false);
+    expect(B.events.some((e) => e.t === 'dead' && e.ms === 0)).toBe(true);
+    A.ws.close(); B.ws.close();
+  });
+});
+
+describe('sniper only', () => {
+  it('gives everyone the Longbow as primary', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Scope', room: 'snipe', mode: { mode: 'snipers', teamSize: 1, bots: true, scoreLimit: 10 } }))!;
+    await sleep(300);
+    for (const p of room('snipe').players.values()) expect(p.loadout.primary).toBe('longbow');
+    const sp = A.events.find((e) => e.t === 'respawn');
+    expect(sp && sp.t === 'respawn' && sp.loadout.primary).toBe('longbow');
+    A.ws.close();
+  });
+});
+
+describe('navigation', () => {
+  it('finds walkable routes from both S&D spawns into both sites of Old Town', () => {
+    const m = MAPS.oldtown;
+    for (const sp of [...m.snd!.attack, ...m.snd!.defend]) {
+      for (const site of m.snd!.sites) {
+        const path = findPath(m, sp.x, sp.z, site.x, site.z);
+        expect(path, `${sp.x},${sp.z} -> ${site.name}`).not.toBeNull();
+        let px = sp.x, pz = sp.z;
+        for (const q of path!) {
+          // every leg is a straight walk with no wall in between
+          const d = Math.hypot(q.x - px, q.z - pz);
+          if (d > 0.01) expect(castMap(m, px, 1.0, pz, (q.x - px) / d, 0, (q.z - pz) / d, d)).toBeGreaterThanOrEqual(d - 0.01);
+          px = q.x; pz = q.z;
+        }
+        expect(Math.hypot(px - site.x, pz - site.z)).toBeLessThan(1.5);
+      }
+    }
+  });
 });

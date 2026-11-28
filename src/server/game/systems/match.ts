@@ -15,6 +15,10 @@ import { scoreTarget } from './flags';
 import { highlightScore, highlightTitle } from './replay';
 import { newRoundStats, type Player } from '../Player';
 import type { Room } from '../Room';
+import { lateForRound, sndSpawn } from './snd';
+import { cloneLoadout } from '@shared/loadout';
+import { ATTACHMENTS } from '@shared/attachments';
+import { WEAPONS } from '@shared/weapons';
 
 /** Intermission between rounds (scoreboard, awards and the play of the game). */
 export const OVER_MS = 12_000;
@@ -32,6 +36,13 @@ export function pickTeam(room: Room): TeamId {
 
 function applyLoadout(p: Player): void {
   if (p.pending) { p.loadout = p.pending; p.pending = null; }
+  // Sniper Only: everyone's primary is the Longbow (attachments kept when they fit a sniper)
+  if (p.room.settings.mode === 'snipers' && p.loadout.primary !== 'longbow') {
+    const l = cloneLoadout(p.loadout);
+    l.primary = 'longbow';
+    l.att = l.att.filter((a) => ATTACHMENTS[a].cats.includes(WEAPONS.longbow.cat));
+    p.loadout = l;
+  }
   const l = p.loadout;
   p.stats = [effectiveStats(l.primary, l.att, l.perks), effectiveStats(l.secondary, [], l.perks)];
   p.maxHp = maxHpFor(l.perks);
@@ -44,13 +55,21 @@ function applyLoadout(p: Player): void {
 
 export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
   applyLoadout(p);
+  // Search & Destroy: no respawns. Someone who arrives mid-round waits (spectating) for the next one.
+  if (room.settings.mode === 'snd' && room.snd && lateForRound(room, now)) {
+    p.alive = false; p.hp = 0; p.respawnAt = 0;
+    Object.assign(p, { x: 0, y: -50, z: 0 });
+    p.send({ t: 'dead', by: 0, ms: 0 });
+    return;
+  }
   const enemies = [...room.players.values()].filter((q) => q.team !== p.team && q.alive);
   const best = room.map.spawns.map((s) => {
     let d = 1e6; // no enemies alive: all spawns equal, so the random term decides
     for (const q of enemies) d = Math.min(d, Math.hypot(q.x - s.x, q.z - s.z));
     return { s, d: d + Math.random() * 6 };
   }).sort((a, b) => b.d - a.d)[0]!.s;
-  Object.assign(p, { x: best.x, y: 0, z: best.z, vx: 0, vy: 0, vz: 0, og: true, yaw: best.yaw, pitch: 0, cr: false, ln: 0, st: 1, spr: false, sld: 0, pc: false, mt: 0 });
+  const at = room.settings.mode === 'snd' && room.snd ? sndSpawn(room, p) : best;
+  Object.assign(p, { x: at.x, y: 0, z: at.z, vx: 0, vy: 0, vz: 0, og: true, yaw: at.yaw, pitch: 0, cr: false, ln: 0, st: 1, spr: false, sld: 0, pc: false, mt: 0 });
   p.hp = p.maxHp;
   p.alive = true;
   p.respawnAt = 0;
@@ -78,14 +97,15 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
   victim.hp = 0;
   victim.deaths++;
   victim.streak = 0;
-  victim.respawnAt = now + RESPAWN_MS;
+  const snd = room.settings.mode === 'snd';
+  victim.respawnAt = snd ? 0 : now + RESPAWN_MS;
   victim.killedBy = killer && killer !== victim ? killer.id : 0;
   victim.spr = false; victim.sld = 0; victim.mt = 0;
   if (victim.account) room.accounts?.addStats(victim.account, { deaths: 1 });
   room.rec.kill(now, killer ? killer.id : 0, victim.id, head);
   if (killer && killer !== victim) {
     killer.kills++;
-    if (room.settings.mode === 'tdm') room.score[killer.team]++; // in Domination only held flags score
+    if (room.settings.mode === 'tdm' || room.settings.mode === 'snipers') room.score[killer.team]++; // Domination: flags score; S&D: rounds
     killer.rs.longest = Math.max(killer.rs.longest, dist);
     if (killer.account && room.accounts) {
       const gained = XP.kill + (head ? XP.headshot : 0);
@@ -113,7 +133,7 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
     }
   }
   room.broadcast({ t: 'kill', k: killer ? killer.id : 0, v: victim.id, w: weapon, h: head ? 1 : 0 });
-  victim.send({ t: 'dead', by: killer ? killer.id : 0, ms: RESPAWN_MS });
+  victim.send({ t: 'dead', by: killer ? killer.id : 0, ms: snd ? 0 : RESPAWN_MS });
   room.broadcast(boardMsg(room));
 }
 

@@ -48,6 +48,8 @@ export class Player implements MoveState {
   lastHurt = 0;
   /** Last time health regeneration was applied (regen follows wall-clock time, not the tick count). */
   regenAt = 0;
+  /** Holding the use key (Search & Destroy plant / defuse). */
+  using = false;
   /** Id of whoever killed this player last (the kill cam needs to see them). */
   killedBy = 0;
   /** Appearance: soldier cosmetic and prestige (account). */

@@ -40,7 +40,7 @@ import { Friends } from './ui/Friends';
 import { FlagsView } from './render/FlagsView';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
-import { bindSettingsPanel } from './ui/SettingsPanel';
+import { bindControlsPanel, bindSettingsPanel } from './ui/SettingsPanel';
 import { $ } from './ui/dom';
 import { Effects, EFFECTS_QUALITY } from './render/Effects';
 import { ReplayPlayer } from './render/Replay';
@@ -50,6 +50,8 @@ import { EndScreen } from './ui/EndScreen';
 import { PlayersPanel } from './ui/PlayersPanel';
 import { Loading } from './ui/Loading';
 import { ServerPicker } from './ui/ServerPicker';
+import { SndView } from './ui/SndView';
+import type { GameMode } from '@shared/lobby';
 import { isSoft } from '@shared/sim';
 import type { ReplayClip, ServerMsgOf } from '@shared/protocol';
 import { CAMO_IDS, CAMOS, camoUnlocked, wlevelFor } from '@shared/weaponxp';
@@ -91,6 +93,9 @@ export class Game {
   private readonly endScreen = new EndScreen(this.roster);
   private readonly players = new PlayersPanel(this.roster, this.net);
   private readonly loading = new Loading();
+  private readonly snd = new SndView(this.world.scene, this.roster, this.net, this.input, this.sound);
+  private mode: GameMode = 'tdm';
+  private joinedAt = 0;
   private touch: TouchControls | null = null;
   private readonly screens: Screens;
   private readonly loop = new Loop(DT, { fixed: () => this.fixed(), frame: (dt) => this.frame(dt) });
@@ -137,6 +142,7 @@ export class Game {
       onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.scheduleRoomCheck(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
     bindSettingsPanel(s);
+    if (!this.input.touchMode) bindControlsPanel(this.input);
 
     this.applySettings();
     if (this.input.touchMode) {
@@ -267,6 +273,7 @@ export class Game {
     this.killcam = null;
     this.spectating = 0;
     this.lastOver = null;
+    this.snd.reset();
   }
 
   private registerNetwork(): void {
@@ -276,6 +283,8 @@ export class Game {
       this.reconnecting = false; this.reconnectTries = 0;
       this.endSession();
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
+      this.mode = m.mode;
+      this.joinedAt = performance.now();
       for (const p of m.players) this.roster.players.set(p.id, { ...p, cos: 'standard', camo: 'none', prestige: 0 });
       this.loading.show('DEPLOYING', m.map);
       this.waitingFirstSnap = true;
@@ -335,7 +344,8 @@ export class Game {
       this.respawnMs = m.ms;
       this.input.clearHeld();
       this.touch?.syncAds();
-      this.hud.banner(`${m.by ? `Killed by ${esc(this.roster.nameOf(m.by))}` : 'You died'}<small>Respawning…</small>`);
+      const next = this.mode === 'snd' ? 'Waiting for the next round' : 'Respawning…';
+      this.hud.banner(`${m.by ? `Killed by ${esc(this.roster.nameOf(m.by))}` : this.mode === 'snd' && performance.now() - this.joinedAt < 3000 ? 'Round in progress' : 'You died'}<small>${next}</small>`);
     });
     net.on('over', (m) => {
       this.roundOver = true;
@@ -563,7 +573,8 @@ export class Game {
       // kill cam: a server recording of the last seconds, over your killer's shoulder; then spectate a teammate
       if (!local.alive && !this.roundOver && this.killcam && !this.killcamDone && !this.replay.active && now - this.deathAt > 450) {
         const clip = this.killcam;
-        const left = this.respawnMs - (now - this.deathAt) - 150;
+        // no respawn timer in Search & Destroy: show the whole clip
+        const left = this.respawnMs ? this.respawnMs - (now - this.deathAt) - 150 : clip.len / 1.15;
         const speed = 1.15;
         this.killcamDone = true;
         if (left > 800) this.replay.start(clip, '', { speed, from: Math.max(0, clip.len - left * speed) });
@@ -608,6 +619,7 @@ export class Game {
         this.heartbeatT -= dt;
         if (this.heartbeatT <= 0) { this.heartbeatT = 0.95 - low * 0.4; this.sound.heartbeat(low); }
       } else this.heartbeatT = 0;
+      this.snd.update(dt, { id: this.roster.myId, alive: local.alive, x: local.move.x, y: local.move.y, z: local.move.z, yaw: local.yaw }, this.camera.camera);
       this.markers.update(this.camera.camera, (id) => { const r = this.remotes.get(id); return r && !r.culled && r.alive ? r : null; }, { x: local.move.x, z: local.move.z });
       const gap = now - this.lastSnapAt;
       this.hud.netWarning(gap > 600 ? 'CONNECTION LOST…' : gap > 250 || this.clock.jitter > 70 ? `UNSTABLE CONNECTION (${Math.round(this.clock.jitter)} ms jitter)` : '');
@@ -615,7 +627,7 @@ export class Game {
       this.hud.setUav(uav, jammed);
       this.hud.updateStreaks(local);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
-        this.remotes, { uav, jammed, time: now / 1000, flags: this.flagsView.positions.map((p, i) => ({ ...p, owner: this.flagsView.state[i]?.owner ?? -1 })), marks: this.markers.points });
+        this.remotes, { uav, jammed, time: now / 1000, flags: this.mode === 'snd' ? this.snd.sites : this.flagsView.positions.map((p, i) => ({ ...p, owner: this.flagsView.state[i]?.owner ?? -1 })), marks: this.markers.points });
       this.hud.updateFlags(this.flagsView.state, this.roster.myTeam);
       if (!local.alive && !this.roundOver && this.respawnMs) {
         this.hud.bannerSmall(`Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);

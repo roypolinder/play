@@ -1,4 +1,5 @@
 import { Emitter } from '../core/Emitter';
+import { RESERVED, loadBindings, saveBindings, type Action, type Bindings } from './bindings';
 
 export interface InputEvents {
   lock: boolean; // pointer lock (desktop) or "playing" (touch) gained/lost
@@ -30,7 +31,6 @@ export const detectTouch = (): boolean =>
 export class Input {
   readonly events = new Emitter<InputEvents>();
   readonly touchMode = detectTouch();
-  readonly keys = new Set<string>();
   fireHeld = false;
   fireEdge = false;
   adsHeld = false;
@@ -44,6 +44,8 @@ export class Input {
   touchCrouch = false;
   /** Touch sprint toggle. */
   touchSprint = false;
+  /** Touch "use" button (hold). */
+  touchUse = false;
   private dx = 0;
   private dy = 0;
   private lookIgnoreUntil = 0;
@@ -77,48 +79,102 @@ export class Input {
     this.dx += mx; this.dy += my;
   }
 
+  /** Current bindings (Settings > Controls edits them through `setBindings`). */
+  binds: Bindings = loadBindings();
+  /** Held input codes: keys and mouse buttons ('Mouse0'..'Mouse4'). */
+  private readonly held = new Set<string>();
+  /** While the controls screen waits for a new binding, the next input goes here instead of the game. */
+  private capture: ((code: string) => void) | null = null;
+  /** Hold to plant / defuse (Search & Destroy). */
+  useHeld = false;
+
+  setBindings(b: Bindings): void { this.binds = b; saveBindings(b); this.releaseAll(); }
+
+  /** Wait for the next key / mouse button / wheel and pass its code (Escape cancels with ''). */
+  captureNext(fn: (code: string) => void): void { this.capture = fn; }
+  get capturing(): boolean { return this.capture !== null; }
+  private captured(code: string): boolean {
+    if (!this.capture) return false;
+    const fn = this.capture;
+    this.capture = null;
+    fn(code === 'Escape' ? '' : code);
+    return true;
+  }
+
+  private is(action: Action, code: string): boolean { return this.binds[action].includes(code); }
+  private down(action: Action): boolean { const [a, b] = this.binds[action]; return (!!a && this.held.has(a)) || (!!b && this.held.has(b)); }
+
+  /** A bound input was pressed: held state plus one-shot actions. */
+  private press(code: string): void {
+    if (code !== 'WheelUp' && code !== 'WheelDown') this.held.add(code);
+    if (this.is('fire', code)) { this.fireHeld = true; this.fireEdge = true; this.events.emit('next', undefined); }
+    if (this.is('ads', code)) this.adsHeld = true;
+    if (this.is('use', code)) this.useHeld = true;
+    if (this.is('jump', code)) this.events.emit('next', undefined);
+    if (this.is('reload', code)) this.events.emit('reload', undefined);
+    if (this.is('grenade', code)) this.events.emit('grenade', undefined);
+    if (this.is('streak', code)) this.events.emit('streak', undefined);
+    if (this.is('mark', code)) this.events.emit('mark', undefined);
+    if (this.is('primary', code)) this.events.emit('slot', 0);
+    if (this.is('secondary', code)) this.events.emit('slot', 1);
+    if (this.is('nextWeapon', code)) this.events.emit('cycle', 1);
+    if (this.is('prevWeapon', code)) this.events.emit('cycle', -1);
+    if (this.is('scoreboard', code)) this.events.emit('scoreboard', true);
+    if (this.is('chat', code)) this.events.emit('chat', undefined);
+  }
+
+  private release(code: string): void {
+    this.held.delete(code);
+    if (this.is('fire', code) && !this.down('fire')) this.fireHeld = false;
+    if (this.is('ads', code) && !this.down('ads')) this.adsHeld = false;
+    if (this.is('use', code) && !this.down('use')) this.useHeld = false;
+    if (this.is('scoreboard', code)) this.events.emit('scoreboard', false);
+  }
+
   private bindDesktop(): void {
     document.addEventListener('mousemove', (e) => this.onMouseMove(e));
     document.addEventListener('mousedown', (e) => {
+      const code = `Mouse${e.button}`;
+      if (this.capture) { e.preventDefault(); this.captured(code); return; }
       if (!this.locked || this.typing) return;
-      if (e.button === 0) { this.fireHeld = true; this.fireEdge = true; this.events.emit('next', undefined); }
-      if (e.button === 1) { e.preventDefault(); this.events.emit('mark', undefined); }
-      if (e.button === 2) this.adsHeld = true;
+      if (e.button !== 0) e.preventDefault(); // stops autoscroll and back/forward navigation
+      this.press(code);
     });
     document.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.fireHeld = false;
-      if (e.button === 2) this.adsHeld = false;
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+      this.release(`Mouse${e.button}`);
     });
+    // mouse 4/5 would otherwise go back/forward in the browser history
+    window.addEventListener('auxclick', (e) => { if (this.locked) e.preventDefault(); });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('wheel', (e) => {
-      if (this.locked && !this.typing) this.events.emit('cycle', e.deltaY > 0 ? 1 : -1);
+      if (e.deltaY === 0) return;
+      const code = e.deltaY > 0 ? 'WheelDown' : 'WheelUp';
+      if (this.capture) { this.captured(code); return; }
+      if (this.locked && !this.typing) this.press(code);
     }, { passive: true });
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
     document.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-      if (e.code === 'Tab') { e.preventDefault(); this.events.emit('scoreboard', false); }
+      if (e.code === 'Tab' && this.locked) e.preventDefault();
+      this.release(e.code);
     });
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    if (this.capture) {
+      e.preventDefault(); e.stopPropagation();
+      if (!RESERVED.has(e.code) || e.code === 'Escape') this.captured(e.code);
+      return;
+    }
     if (!this.locked || this.typing) return;
-    if (e.code === 'Tab') { e.preventDefault(); this.events.emit('scoreboard', true); return; }
-    if (e.code === 'Enter') { e.preventDefault(); this.events.emit('chat', undefined); return; }
+    if (e.code === 'Tab' || e.code === 'Space' || e.code === 'Enter' || this.is('scoreboard', e.code) || this.is('chat', e.code)) e.preventDefault();
+    if (e.code === 'F9') { e.preventDefault(); this.events.emit('debug', undefined); return; }
     if (e.repeat) return;
-    this.keys.add(e.code);
-    if (e.code === 'Space') e.preventDefault();
-    if (e.code === 'KeyR') this.events.emit('reload', undefined);
-    if (e.code === 'KeyG') this.events.emit('grenade', undefined);
-    if (e.code === 'KeyX') this.events.emit('streak', undefined);
-    if (e.code === 'KeyZ') this.events.emit('mark', undefined);
-    if (e.code === 'F9') { e.preventDefault(); this.events.emit('debug', undefined); }
-    if (e.code === 'Space') this.events.emit('next', undefined);
-    if (e.code === 'Digit1') this.events.emit('slot', 0);
-    if (e.code === 'Digit2') this.events.emit('slot', 1);
+    this.press(e.code);
   }
 
   private releaseAll(): void {
-    this.keys.clear(); this.fireHeld = false; this.adsHeld = false;
+    this.held.clear(); this.fireHeld = false; this.adsHeld = false; this.useHeld = false; this.touchUse = false;
     this.touchMove.f = this.touchMove.s = 0; this.touchJump = false; this.touchCrouch = false; this.touchSprint = false;
   }
 
@@ -140,22 +196,24 @@ export class Input {
   get active(): boolean { return this.locked && !this.typing; }
   get forward(): number {
     if (!this.active) return 0;
-    return this.touchMode ? this.touchMove.f : (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+    return this.touchMode ? this.touchMove.f : (this.down('forward') ? 1 : 0) - (this.down('back') ? 1 : 0);
   }
   get strafe(): number {
     if (!this.active) return 0;
-    return this.touchMode ? this.touchMove.s : (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    return this.touchMode ? this.touchMove.s : (this.down('right') ? 1 : 0) - (this.down('left') ? 1 : 0);
   }
-  /** Crouch: hold C (or the touch toggle). */
-  get crouch(): boolean { return this.active && (this.touchMode ? this.touchCrouch : this.keys.has('KeyC')); }
+  /** Crouch: hold the crouch binding (or the touch toggle). */
+  get crouch(): boolean { return this.active && (this.touchMode ? this.touchCrouch : this.down('crouch')); }
   /** Sprint: hold Shift (touch: push the stick far forward, or the sprint toggle). */
   get sprint(): boolean {
     if (!this.active) return false;
-    return this.touchMode ? this.touchSprint || this.touchMove.f > 0.95 : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return this.touchMode ? this.touchSprint || this.touchMove.f > 0.95 : this.down('sprint');
   }
   /** Lean: hold Q (left) / E (right). */
-  get lean(): -1 | 0 | 1 { return !this.active ? 0 : ((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0)) as -1 | 0 | 1; }
-  get jump(): boolean { return this.active && (this.touchMode ? this.touchJump : this.keys.has('Space')); }
+  get lean(): -1 | 0 | 1 { return !this.active ? 0 : ((this.down('leanRight') ? 1 : 0) - (this.down('leanLeft') ? 1 : 0)) as -1 | 0 | 1; }
+  get jump(): boolean { return this.active && (this.touchMode ? this.touchJump : this.down('jump')); }
+  /** Holding "use" (plant / defuse). */
+  get use(): boolean { return this.active && (this.touchMode ? this.touchUse : this.useHeld); }
 
   /** Look input in pixels (mouse movement or touch drag). */
   addLook(dx: number, dy: number): void { this.dx += dx; this.dy += dy; }

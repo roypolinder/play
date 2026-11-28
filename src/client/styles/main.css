@@ -409,3 +409,28 @@ body.replay #crosshair,body.replay #bl,body.replay #br,body.replay #stam{opacity
 .chal small{color:var(--dim)}
 #prestige-btn{margin-top:10px}
 .pbadge{display:inline-block;margin-left:6px;padding:1px 6px;font-size:10.5px;font-weight:900;letter-spacing:1px;background:#d4a72c;color:#111}
+
+/* ---------- controls ---------- */
+#bindlist{margin-top:6px}
+.bindgroup{font-size:11px;letter-spacing:3px;color:var(--acc);margin:12px 0 4px;font-weight:900}
+.bindrow{display:grid;grid-template-columns:1fr 140px 140px;gap:6px;align-items:center;padding:3px 0;font-size:13px}
+.bindbtn{padding:6px 8px;font-size:12px;min-height:0;text-transform:none;letter-spacing:0}
+.bindbtn.wait{background:var(--acc);color:#111;border-color:var(--acc)}
+.bindbtn.clash{border-color:#ff5a4a;color:#ff9a8a}
+
+/* ---------- search & destroy ---------- */
+#sndbar{position:absolute;top:58px;left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:baseline;padding:5px 16px;background:rgba(8,11,16,.7);border-bottom:2px solid #fff;font-size:13px;letter-spacing:2px;white-space:nowrap}
+#sndbar span{color:#c3ceda}
+#sndbar b{font-size:18px;font-variant-numeric:tabular-nums}
+#sndbar b.planted{color:#ff5a4a;animation:lowpulse .8s infinite}
+#sndhint{position:absolute;left:50%;top:62%;transform:translateX(-50%);padding:6px 14px;background:rgba(8,11,16,.65);font-size:14px;letter-spacing:1px;text-shadow:0 1px 2px #000}
+#sndprog{position:absolute;left:50%;top:56%;transform:translateX(-50%);width:260px;height:10px;background:rgba(0,0,0,.6);border:1px solid #fff}
+#sndprog i{display:block;height:100%;width:0;background:var(--acc)}
+#sndprog span{position:absolute;top:14px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:3px}
+#sndend{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;padding:12px 30px;background:rgba(8,11,16,.75)}
+#sndend b{display:block;font-size:34px;letter-spacing:6px}
+#sndend small{display:block;font-size:14px;letter-spacing:2px;color:#dfe6ee;margin-top:4px}
+.mk.site i{background:#ffffff;border-color:#222}
+.mk.site b{font-size:15px;color:#fff;font-weight:900}
+.mk.site.planted i{background:#ff3a2a;animation:lowpulse .6s infinite}
+.tbtn.use{right:190px;bottom:176px;width:54px;height:54px;font-size:12px}

@@ -1,5 +1,6 @@
-import type { Difficulty, GameMode, LobbyEntry, RoomSettings } from '@shared/lobby';
+import { GAME_MODES, type Difficulty, type GameMode, type LobbyEntry, type RoomSettings } from '@shared/lobby';
 import { MAPS } from '@shared/maps';
+import { sndRounds } from '@shared/snd';
 import { $, el } from './dom';
 
 export type JoinMode = Partial<RoomSettings>;
@@ -12,7 +13,15 @@ export const modeLabel = (e: { teamSize: number }): string => (e.teamSize > 0 ? 
 export class Lobby {
   private timer = 0;
 
-  constructor(private readonly join: (room: string, mode: JoinMode) => void) {}
+  constructor(private readonly join: (room: string, mode: JoinMode) => void) {
+    // Search & Destroy is played in rounds: the score options become "rounds to win"
+    const gm = $<HTMLSelectElement>('c-gmode'), sc = $<HTMLSelectElement>('c-score');
+    const relabel = () => {
+      for (const o of [...sc.options]) o.textContent = gm.value === 'snd' ? `${sndRounds(Number(o.value))} rounds` : o.value;
+    };
+    gm.addEventListener('change', relabel);
+    relabel();
+  }
 
   /** Settings currently chosen in the custom-game form. */
   formSettings(): JoinMode {
@@ -50,7 +59,7 @@ export class Lobby {
       const full = e.humans >= e.capacity;
       const row = el('div', 'lobrow');
       row.appendChild(el('b', '', e.name));
-      row.appendChild(el('span', '', `${modeLabel(e)}${e.mode === 'dom' ? ' · Domination' : ''} · ${MAPS[e.map as keyof typeof MAPS]?.name ?? e.map} · to ${e.scoreLimit}${e.bots ? ' · bots' : ''}`));
+      row.appendChild(el('span', '', `${modeLabel(e)}${e.mode && e.mode !== 'tdm' ? ` · ${GAME_MODES[e.mode]}` : ''} · ${MAPS[e.map as keyof typeof MAPS]?.name ?? e.map} · ${e.mode === 'snd' ? `first to ${sndRounds(e.scoreLimit)} rounds` : `to ${e.scoreLimit}`}${e.bots ? ' · bots' : ''}`));
       row.appendChild(el('span', 'cnt', `${e.humans}/${e.capacity}${e.state === 'wait' ? ' waiting' : ''}`));
       const btn = el('button', '', full ? 'FULL' : 'JOIN') as HTMLButtonElement;
       btn.disabled = full;

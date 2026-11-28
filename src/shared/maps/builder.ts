@@ -1,8 +1,11 @@
-import type { MapBox, MapDef, MapId, MapLight, Material, PropKind, SoftZone, Spawn } from './types';
+import { furnSize } from './furniture';
+import type { Decor, MapBox, MapDef, MapId, MapLight, Material, PropKind, SndDef, SoftZone, Spawn } from './types';
 
 type Side = 'n' | 's' | 'w' | 'e';
 /** A hole in a wall: `at` is the offset of its centre along the wall, from the wall's centre. */
 interface Opening { at: number; width: number; y0: number; y1: number }
+/** Opening for `room()`: a door or a window at absolute coordinate `at` along the wall. */
+export type Hole = ['d' | 'w', number];
 
 export const DOOR_W = 3;
 export const WINDOW = { w: 1.8, sill: 1.05, top: 2.25 } as const;
@@ -13,6 +16,8 @@ export class MapBuilder {
   readonly spawns: Spawn[] = [];
   readonly zones: SoftZone[] = [];
   readonly lights: MapLight[] = [];
+  readonly decor: Decor[] = [];
+  snd: SndDef | undefined;
 
   constructor(readonly half: number, wallMat: Material = 'wall', wallHeight = 9) {
     const h = half;
@@ -104,6 +109,48 @@ export class MapBuilder {
     return this;
   }
 
+  /**
+   * House-style wall from (x0, z0) to (x1, z1) (axis-aligned), 0.3 m thick. `holes` are doors (1.8 m wide, 2.3 m high)
+   * and windows (1.5 m wide, sill 1.0 m, top 2.1 m) at absolute positions along the wall.
+   */
+  hwall(x0: number, z0: number, x1: number, z1: number, h: number, mat: Material, holes: Hole[] = []): this {
+    const alongX = Math.abs(x1 - x0) >= Math.abs(z1 - z0);
+    const a = alongX ? Math.min(x0, x1) : Math.min(z0, z1), b = alongX ? Math.max(x0, x1) : Math.max(z0, z1);
+    const c = (a + b) / 2;
+    const ops: Opening[] = holes.map(([k, at]) => (k === 'd' ? { at: at - c, width: 1.8, y0: 0, y1: 2.3 } : { at: at - c, width: 1.5, y0: 1.0, y1: 2.1 }));
+    this.wall(alongX, c, alongX ? z0 : x0, b - a, h, mat, ops, 0, 0.3);
+    return this;
+  }
+
+  /**
+   * A house with a flat roof: outer walls of the rectangle x0..x1, z0..z1 with holes per side (positions are absolute x for
+   * the n/s walls and absolute z for the w/e walls), and a ceiling light per room centre in `lamps`.
+   */
+  house(x0: number, z0: number, x1: number, z1: number, holes: Partial<Record<Side, Hole[]>>, o: { h?: number; mat?: Material; roof?: Material; lamps?: [number, number][] } = {}): this {
+    const h = o.h ?? 3.2, mat = o.mat ?? 'wall';
+    this.hwall(x0 - 0.15, z0, x1 + 0.15, z0, h, mat, holes.n ?? []);
+    this.hwall(x0 - 0.15, z1, x1 + 0.15, z1, h, mat, holes.s ?? []);
+    this.hwall(x0, z0 + 0.15, x0, z1 - 0.15, h, mat, holes.w ?? []);
+    this.hwall(x1, z0 + 0.15, x1, z1 - 0.15, h, mat, holes.e ?? []);
+    this.add(x0 - 0.3, h, z0 - 0.3, x1 + 0.3, h + 0.3, z1 + 0.3, o.roof ?? 'concrete');
+    for (const [lx, lz] of o.lamps ?? [[(x0 + x1) / 2, (z0 + z1) / 2]]) this.lights.push({ x: lx, y: h - 0.3, z: lz, indoor: true });
+    return this;
+  }
+
+  /** Furniture: drawn with its 3D model and colliding as a box of the model's size (see furniture.ts). */
+  furn(model: string, x: number, z: number, face = 0, mat: Material = 'crate', y0 = 0): this {
+    const { w, d, h } = furnSize(model, face);
+    this.boxes.push({ x0: x - w / 2, y0, z0: z - d / 2, x1: x + w / 2, y1: y0 + h, z1: z + d / 2, mat, prop: 'furniture', model, face });
+    return this;
+  }
+
+  /** A model without collision (rugs, plants, things standing on furniture). */
+  deco(model: string, x: number, z: number, face = 0, y = 0): this {
+    const { w, d, h } = furnSize(model, face);
+    this.decor.push({ model, x, y, z, w, d, h, face });
+    return this;
+  }
+
   /** A detailed prop that collides as a box. `rot` 0/1: rotated by 90 degrees on the ground. */
   prop(kind: PropKind, x: number, z: number, rot: 0 | 1 = 0, y0 = 0): this {
     const [w, d, h, mat] = PROP_SIZE[kind];
@@ -137,7 +184,7 @@ export class MapBuilder {
   }
 
   build(id: MapId, name: string, blurb: string): MapDef {
-    return { id, name, blurb, half: this.half, boxes: this.boxes, spawns: this.spawns, zones: this.zones, lights: this.lights };
+    return { id, name, blurb, half: this.half, boxes: this.boxes, spawns: this.spawns, zones: this.zones, lights: this.lights, decor: this.decor, ...(this.snd ? { snd: this.snd } : {}) };
   }
 }
 
@@ -150,4 +197,5 @@ export const PROP_SIZE: Record<PropKind, [number, number, number, Material]> = {
   tires: [1.3, 1.3, 0.7, 'concrete'],
   fence: [2, 0.18, 1.6, 'thin'],
   pallets: [1.3, 1.1, 0.9, 'crate'],
+  furniture: [1, 1, 1, 'crate'],
 };

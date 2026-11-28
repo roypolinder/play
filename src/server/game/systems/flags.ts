@@ -1,10 +1,11 @@
+import { sndRounds } from '@shared/snd';
 /** Domination: capture points, held-point scoring, and the win target for each mode. */
 import { DOM_LIMIT_MULT, DOM_POINT_MS, FLAG_CAPTURE_S, FLAG_RADIUS } from '@shared/flags';
 import type { RoomSettings } from '@shared/lobby';
 import type { Room } from '../Room';
 
 /** Team score needed to win the round. */
-export const scoreTarget = (s: RoomSettings): number => (s.mode === 'dom' ? s.scoreLimit * DOM_LIMIT_MULT : s.scoreLimit);
+export const scoreTarget = (s: RoomSettings): number => (s.mode === 'dom' ? s.scoreLimit * DOM_LIMIT_MULT : s.mode === 'snd' ? sndRounds(s.scoreLimit) : s.scoreLimit);
 
 export function tickFlags(room: Room, now: number): void {
   if (room.settings.mode !== 'dom' || room.state !== 'play') return;

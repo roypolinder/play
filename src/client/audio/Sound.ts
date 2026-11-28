@@ -3,6 +3,20 @@ import type { WeaponId } from '@shared/weapons';
 /** How a gunshot is heard: distance changes its delay, tone and loudness; indoors it rings in a small room. */
 export interface ShotHearing { gain?: number; pan?: number; silenced?: boolean; dist?: number; indoor?: boolean }
 
+/** Character of each weapon's report: crack loudness, body length/brightness, low punch and tail. */
+interface ShotVoice { crack: number; body: number; bodyLp: number; bodyHp: number; punch: number; punchF: number; tail: number }
+const SHOT_VOICE: Record<WeaponId, ShotVoice> = {
+  raider:  { crack: 1, body: 0.07, bodyLp: 5200, bodyHp: 450, punch: 0.3, punchF: 120, tail: 0.16 },
+  warhawk: { crack: 1.1, body: 0.08, bodyLp: 4800, bodyHp: 400, punch: 0.38, punchF: 110, tail: 0.2 },
+  hornet:  { crack: 0.75, body: 0.05, bodyLp: 6000, bodyHp: 700, punch: 0.18, punchF: 150, tail: 0.1 },
+  stinger: { crack: 0.8, body: 0.055, bodyLp: 5600, bodyHp: 600, punch: 0.22, punchF: 140, tail: 0.12 },
+  bulldog: { crack: 1.05, body: 0.08, bodyLp: 4600, bodyHp: 380, punch: 0.38, punchF: 105, tail: 0.2 },
+  hammer:  { crack: 0.95, body: 0.13, bodyLp: 3600, bodyHp: 220, punch: 0.55, punchF: 90, tail: 0.28 },
+  longbow: { crack: 1.35, body: 0.12, bodyLp: 5000, bodyHp: 350, punch: 0.5, punchF: 95, tail: 0.38 },
+  p45:     { crack: 0.85, body: 0.05, bodyLp: 5500, bodyHp: 550, punch: 0.22, punchF: 150, tail: 0.1 },
+  magnum:  { crack: 1.2, body: 0.1, bodyLp: 4400, bodyHp: 330, punch: 0.45, punchF: 100, tail: 0.24 },
+};
+
 /** All sounds are synthesized with WebAudio, so there are no audio assets to ship. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -46,9 +60,10 @@ export class Sound {
       c.connect(this.master);
       return c;
     };
+    // short and fairly bright: a room gives a quick slap, outdoors only a faint reflection off nearby walls
     this.rooms = {
-      indoor: room(0.7, 7, [[0.012, 0.5], [0.023, 0.35], [0.037, 0.25]], 0.6),
-      outdoor: room(2.2, 2.2, [[0.14, 0.35], [0.38, 0.22], [0.75, 0.12]], 0.12),
+      indoor: room(0.38, 13, [[0.009, 0.35], [0.017, 0.22]], 0.45),
+      outdoor: room(0.9, 6, [[0.11, 0.12]], 0.3),
     };
   }
 
@@ -85,7 +100,7 @@ export class Sound {
     return g;
   }
 
-  private noise(out: AudioNode, o: { dur: number; lp: number; hp?: number; q?: number; attack?: number; start?: number; lpEnd?: number }): void {
+  private noise(out: AudioNode, o: { dur: number; lp: number; hp?: number; q?: number; attack?: number; start?: number; lpEnd?: number; vol?: number }): void {
     const ctx = this.ctx!;
     const t = ctx.currentTime + (o.start ?? 0);
     const src = ctx.createBufferSource();
@@ -95,7 +110,7 @@ export class Sound {
     if (o.lpEnd) f.frequency.exponentialRampToValueAtTime(o.lpEnd, t + o.dur);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(1, t + (o.attack ?? 0.002));
+    env.gain.exponentialRampToValueAtTime(o.vol ?? 1, t + (o.attack ?? 0.002));
     env.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
     let chain: AudioNode = src.connect(f);
     if (o.hp) { const h = ctx.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = o.hp; chain = chain.connect(h); }
@@ -118,49 +133,29 @@ export class Sound {
   }
 
   /**
-   * A gunshot. Far away it arrives later (speed of sound), loses its sharp crack, gets quieter and turns into a low
-   * thump with more echo; indoors it rings in a small room, outdoors it echoes off distant walls.
+   * A gunshot: a very short, bright crack (the muzzle blast), a mid-range "body" that decays in tens of milliseconds,
+   * a small low punch and a short tail. Far away it arrives later (speed of sound), loses the crack and gets quieter;
+   * indoors it slaps off the walls of a small room.
    */
   shot(weapon: WeaponId, o: ShotHearing = {}): void {
     if (!this.ctx) return;
     const gain = o.gain ?? 1, dist = o.dist ?? 0, silenced = !!o.silenced, indoor = !!o.indoor;
-    const at = dist > 12 ? dist / 343 : 0;
-    const lp = Math.max(700, 20000 / (1 + dist / 14)) * (silenced ? 0.5 : 1);
-    const wet = indoor ? 0.55 : 0.1 + Math.min(0.45, dist / 120);
-    const out = this.shotOut(gain * (silenced ? 0.35 : 1), o.pan ?? 0, lp, wet * (silenced ? 0.4 : 1), indoor);
-    const lpScale = silenced ? 0.45 : 1;
-    const st = at;
-    switch (weapon) {
-      case 'hammer':
-        this.noise(out, { dur: 0.45, lp: 3500, lpEnd: 400, hp: 80, start: st });
-        this.tone(out, { f0: 110, f1: 30, dur: 0.25, vol: 1.2, start: st });
-        this.noise(out, { dur: 0.25, lp: 1200, lpEnd: 200, start: st + 0.07 });
-        break;
-      case 'longbow':
-        this.noise(out, { dur: 0.7, lp: 4500 * lpScale, lpEnd: 250, hp: 60, q: 1.2, start: st });
-        this.tone(out, { f0: 220, f1: 25, dur: 0.4, vol: 1.3, start: st });
-        this.noise(out, { dur: 0.05, lp: 9000, hp: 2500, start: st });
-        break;
-      case 'p45':
-      case 'magnum':
-        this.noise(out, { dur: weapon === 'magnum' ? 0.3 : 0.14, lp: 4200 * lpScale, lpEnd: 700, hp: 200, start: st });
-        this.tone(out, { f0: weapon === 'magnum' ? 130 : 190, f1: 50, dur: 0.1, vol: 0.9, start: st });
-        break;
-      case 'bulldog':
-        this.noise(out, { dur: 0.2, lp: 4200 * lpScale, lpEnd: 700, hp: 110, start: st });
-        this.tone(out, { f0: 140, f1: 40, dur: 0.12, vol: 1, start: st });
-        break;
-      case 'hornet':
-      case 'stinger':
-        this.noise(out, { dur: 0.1, lp: 6000 * lpScale, lpEnd: 1400, hp: 250, start: st });
-        this.tone(out, { f0: 200, f1: 60, dur: 0.07, vol: 0.7, start: st });
-        break;
-      default:
-        this.noise(out, { dur: 0.16, lp: 5000 * lpScale, lpEnd: 900, hp: 150, start: st });
-        this.tone(out, { f0: 160, f1: 45, dur: 0.1, vol: 0.9, start: st });
-    }
-    // distant shots: the low boom carries further than the crack
-    if (dist > 35 && !silenced) this.tone(out, { f0: 70, f1: 30, dur: 0.35, vol: Math.min(1.2, dist / 60), start: st + 0.02 });
+    const st = dist > 12 ? dist / 343 : 0;
+    const lp = Math.max(1400, 18000 / (1 + dist / 25)) * (silenced ? 0.35 : 1);
+    const wet = (indoor ? 0.22 : 0.04 + Math.min(0.14, dist / 400)) * (silenced ? 0.3 : 1);
+    const out = this.shotOut(gain * (silenced ? 0.3 : 0.85), o.pan ?? 0, lp, wet, indoor);
+    const v = SHOT_VOICE[weapon];
+    const far = Math.min(1, dist / 60);
+    // crack: a few milliseconds of bright broadband noise (fades first with distance and with a suppressor)
+    if (!silenced) this.noise(out, { dur: 0.012 + v.crack * 0.006, lp: 16000, hp: 1800, vol: v.crack * (1 - far * 0.8), start: st });
+    // body: the "bang" itself, mid frequencies, short
+    this.noise(out, { dur: v.body, lp: v.bodyLp, lpEnd: v.bodyLp * 0.25, hp: v.bodyHp, q: 0.9, vol: silenced ? 0.45 : 0.9, start: st });
+    // punch: brief low thump, much smaller than the crack
+    this.tone(out, { f0: v.punchF, f1: v.punchF * 0.55, dur: 0.045 + v.punch * 0.04, vol: v.punch * (silenced ? 0.5 : 1), start: st });
+    // tail: the air settling (longer for big calibres), darker with distance
+    this.noise(out, { dur: v.tail, lp: 2200 * (1 - far * 0.5), lpEnd: 300, hp: 120, vol: 0.22 + far * 0.15, attack: 0.008, start: st + 0.01 });
+    // mechanism click for pistols and bolt actions, only audible up close
+    if (dist < 8 && (weapon === 'p45' || weapon === 'longbow')) this.noise(out, { dur: 0.015, lp: 7000, hp: 3000, vol: 0.25, start: st + (weapon === 'longbow' ? 0.5 : 0.03) });
   }
 
   hit(head: boolean): void {
@@ -198,6 +193,8 @@ export class Sound {
     this.tone(out, { f0: 62, f1: 40, dur: 0.12, vol: 1 });
     this.tone(out, { f0: 55, f1: 36, dur: 0.14, vol: 0.8, start: 0.2 });
   }
+  /** Planted bomb beep. */
+  beep(gain = 0.5, pan = 0): void { if (this.ctx) this.tone(this.out(gain, pan), { f0: 2350, f1: 2300, dur: 0.07, type: 'square', vol: 0.35 }); }
   /** Ping marker. */
   ping(enemy: boolean): void {
     if (!this.ctx) return;
@@ -220,7 +217,7 @@ export class Sound {
   throwGrenade(): void { if (this.ctx) this.noise(this.out(0.3), { dur: 0.15, lp: 1500, lpEnd: 500 }); }
   boom(gain = 1, pan = 0, dist = 0, indoor = false): void {
     if (!this.ctx) return;
-    const out = this.shotOut(gain, pan, Math.max(500, 12000 / (1 + dist / 20)), indoor ? 0.6 : 0.25, indoor);
+    const out = this.shotOut(gain, pan, Math.max(500, 12000 / (1 + dist / 20)), indoor ? 0.35 : 0.12, indoor);
     const st = dist > 12 ? dist / 343 : 0;
     this.noise(out, { dur: 0.9, lp: 2200, lpEnd: 120, hp: 40, start: st });
     this.tone(out, { f0: 90, f1: 22, dur: 0.7, vol: 1.6, start: st });

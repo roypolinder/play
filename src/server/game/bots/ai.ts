@@ -14,8 +14,11 @@ import type { Player } from '../Player';
 import type { Room } from '../Room';
 import { shoot, startReload, tickWeapon } from '../systems/combat';
 import { throwGrenade } from '../systems/grenades';
+import { findPath } from './nav';
+import { sndBotGoal } from '../systems/snd';
 
-const SIGHT = 80;          // metres
+/** How far a bot notices enemies: weak bots are short-sighted. */
+const sightFor = (sk: number): number => 38 + sk * 45;
 const TURN_RATE = 5.5;     // rad/s
 const TICK = 1 / 30;
 
@@ -51,23 +54,28 @@ export interface BotBrain {
   crouch: boolean;
   /** A bot sometimes "forgets" to reload in a lull: a human mistake. */
   lazyReload: boolean;
+  /** Route to `wp` (through doors and around houses), computed by nav.ts. */
+  path: { x: number; z: number }[] | null;
+  pathFor: { x: number; z: number } | null;
+  pathAt: number;
 }
 
 export const newBrain = (skill = 0.55): BotBrain => ({
   skill, mode: 'roam', target: null, seenAt: 0, reaction: 400, aimErr: [0, 0], last: null, wp: null, wpAt: 0, then: null,
   strafe: 1, strafeUntil: 0, stuckX: 0, stuckZ: 0, stuckAt: 0, jumpUntil: 0, cover: null, coverUntil: 0, nextCoverAt: 0,
   burst: 0, pauseUntil: 0, nextGrenadeAt: Date.now() + 6000, heardAt: 0, crouch: false, lazyReload: Math.random() < 0.25,
+  path: null, pathFor: null, pathAt: 0,
 });
 
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 const eye = (p: Player) => p.y + (p.cr ? STANCE.crouch.eye : STANCE.stand.eye);
 
-function canSee(room: Room, from: Player, to: Player): boolean {
+function canSee(room: Room, from: Player, to: Player, sight = 80): boolean {
   const ox = from.x, oy = eye(from), oz = from.z;
   const tx = to.x, ty = to.y + (to.cr ? 0.8 : 1.2), tz = to.z;
   const dx = tx - ox, dy = ty - oy, dz = tz - oz;
   const dist = Math.hypot(dx, dy, dz);
-  if (dist > SIGHT) return false;
+  if (dist > sight) return false;
   return castMap(room.map, ox, oy, oz, dx / dist, dy / dist, dz / dist, dist) >= dist - 0.4;
 }
 
@@ -137,10 +145,24 @@ function pickRoamWaypoint(room: Room, p: Player, brain: BotBrain, now: number): 
   else setWaypoint(brain, rand(-lim, lim), rand(-lim, lim), now, room);
 }
 
+/** Next point to walk to on the way to `w`: follows an A* route, recomputed when the goal changes (or now and then). */
+function followPath(room: Room, p: Player, brain: BotBrain, w: { x: number; z: number }, now: number): { x: number; z: number } {
+  if ((brain.pathFor !== w || now - brain.pathAt > 4000) && now - brain.pathAt > 300) {
+    brain.path = findPath(room.map, p.x, p.z, w.x, w.z);
+    brain.pathFor = w;
+    brain.pathAt = now;
+  }
+  const path = brain.path;
+  if (!path || brain.pathFor !== w) return w;
+  while (path.length > 1 && Math.hypot((path[0] as { x: number }).x - p.x, (path[0] as { z: number }).z - p.z) < 0.9) path.shift();
+  return path[0] ?? w;
+}
+
 export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): void {
   if (!p.alive || room.state !== 'play') return;
   tickWeapon(p, now);
   p.lastActive = now;
+  p.using = false;
   const sk = brain.skill;
 
   // ---- perception: nearest visible enemy
@@ -148,15 +170,15 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
   for (const q of room.players.values()) {
     if (q.team === p.team || !q.alive || now < q.protectUntil) continue;
     const d = Math.hypot(q.x - p.x, q.z - p.z);
-    if (d < bestD && canSee(room, p, q)) { best = q; bestD = d; }
+    if (d < bestD && canSee(room, p, q, sightFor(sk))) { best = q; bestD = d; }
   }
   if (best !== brain.target) {
     brain.target = best;
     if (best) {
       brain.seenAt = now;
       // human reaction time, and a first aim that is off by a bit (more for weaker bots; sometimes a bad overshoot)
-      brain.reaction = rand(170, 480) * (1.45 - sk);
-      const err = rand(0.04, 0.2) * (1.3 - sk) * (Math.random() < 0.15 * (1 - sk) ? 2.5 : 1);
+      brain.reaction = rand(200, 420) + (1 - sk) * rand(450, 900);
+      const err = rand(0.05, 0.2) * (1.5 - sk) * (Math.random() < 0.2 * (1 - sk) ? 2.5 : 1);
       const a = Math.random() * Math.PI * 2;
       brain.aimErr = [Math.cos(a) * err, Math.sin(a) * err * 0.6];
       brain.burst = 0;
@@ -205,7 +227,7 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       brain.mode = 'investigate';
       if (l) {
         const dl = Math.hypot(l.x - p.x, l.z - p.z);
-        if (p.grenades > 0 && now > brain.nextGrenadeAt && dl > 8 && dl < 30 && Math.random() < 0.35 + sk * 0.3) {
+        if (sk > 0.3 && p.grenades > 0 && now > brain.nextGrenadeAt && dl > 8 && dl < 30 && Math.random() < 0.2 + sk * 0.4) {
           const yaw = Math.atan2(-(l.x - p.x), -(l.z - p.z));
           const sol = solveThrow(room, p, yaw, l.x, l.z);
           if (sol.miss < 4) { p.yaw = yaw; throwGrenade(room, p, yaw, sol.pitch, now); brain.nextGrenadeAt = now + rand(9000, 15000); }
@@ -222,10 +244,12 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
 
   if (brain.mode === 'engage' && best) {
     const dx = best.x - p.x, dz = best.z - p.z, dy = best.y + (best.cr ? 0.9 : 1.3) - eye(p);
-    const k = Math.exp(-TICK * (2.5 + sk * 5));
+    const k = Math.exp(-TICK * (0.8 + sk * 6));
     brain.aimErr = [brain.aimErr[0] * k, brain.aimErr[1] * k];
-    wantYaw = Math.atan2(-dx, -dz) + brain.aimErr[0];
-    wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + brain.aimErr[1];
+    // a tracking wobble that never settles: big for weak bots (most of their shots miss), tiny for sharp ones
+    const wob = 0.004 + (1 - sk) ** 2 * 0.06;
+    wantYaw = Math.atan2(-dx, -dz) + brain.aimErr[0] + wob * Math.sin(now / 370 + p.id * 1.7);
+    wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + brain.aimErr[1] + wob * 0.6 * Math.sin(now / 290 + p.id);
     // movement while fighting: hold a comfortable range, strafe, crouch for long shots
     const ideal = p.weapon.cat === 'Shotgun' ? 5 : p.weapon.cat === 'SMG' ? 9 : p.weapon.cat === 'Sniper' ? 30 : 16;
     f = bestD > ideal * 1.4 ? 1 : bestD < ideal * 0.5 ? -1 : 0;
@@ -240,8 +264,8 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       fire = true;
       if (p.weapon.auto && bestD > 18) {
         brain.burst++;
-        if (brain.burst >= 3 + Math.round(sk * 4)) { brain.burst = 0; brain.pauseUntil = now + rand(220, 520); }
-      }
+        if (brain.burst >= 2 + Math.round(sk * 5)) { brain.burst = 0; brain.pauseUntil = now + rand(250, 550) * (1.8 - sk); }
+      } else if (sk < 0.5 && Math.random() < (0.5 - sk) * 0.12) brain.pauseUntil = now + rand(150, 400); // hesitates
     }
   } else if (brain.mode === 'cover' && brain.cover) {
     const c = brain.cover, d = Math.hypot(c.x - p.x, c.z - p.z);
@@ -255,19 +279,36 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       f = 0;
     }
   } else {
-    // roam / investigate / flank: walk (or sprint) to the waypoint
+    // roam / investigate / flank: walk (or sprint) to the waypoint. In Search & Destroy the objective decides where to go
+    // (a fresh sound can still pull a bot away, unless it is planting or defusing).
+    const goal = sndBotGoal(room, p, now);
+    const curious = brain.mode === 'investigate' && now - brain.heardAt < 5000;
+    if (goal && (goal.use || !curious)) {
+      if (!brain.wp || Math.hypot(brain.wp.x - goal.x, brain.wp.z - goal.z) > 1.5) { setWaypoint(brain, goal.x, goal.z, now, room); brain.mode = 'roam'; brain.then = null; }
+      brain.wpAt = now;
+    }
     const w0 = brain.wp;
-    if (!w0 || Math.hypot(w0.x - p.x, w0.z - p.z) < 2.5 || now - brain.wpAt > 7000) {
+    if (!goal && (!w0 || Math.hypot(w0.x - p.x, w0.z - p.z) < 2.5 || now - brain.wpAt > 7000)) {
       if (brain.mode === 'flank' && brain.then && w0 && Math.hypot(w0.x - p.x, w0.z - p.z) < 2.5) { setWaypoint(brain, brain.then.x, brain.then.z, now, room); brain.then = null; brain.mode = 'investigate'; }
       else { brain.mode = 'roam'; brain.then = null; pickRoamWaypoint(room, p, brain, now); }
     }
     const w = brain.wp as { x: number; z: number };
-    wantYaw = Math.atan2(-(w.x - p.x), -(w.z - p.z));
-    f = 1;
-    sprint = brain.mode !== 'investigate' || Math.hypot(w.x - p.x, w.z - p.z) > 12;
-    // wall ahead? steer around it (or climb it)
+    const atGoal = goal && Math.hypot(goal.x - p.x, goal.z - p.z) < goal.r;
+    if (atGoal) {
+      // hold position: plant / defuse, or watch the area (crouched, turning slowly)
+      p.using = goal.use;
+      brain.crouch = !goal.use && sk > 0.3;
+      wantYaw = p.yaw + (goal.use ? 0 : 0.6 * TICK * Math.sin(now / 1500 + p.id));
+    } else {
+      const next = followPath(room, p, brain, w, now);
+      wantYaw = Math.atan2(-(next.x - p.x), -(next.z - p.z));
+      f = 1;
+      sprint = brain.mode !== 'investigate' || Math.hypot(w.x - p.x, w.z - p.z) > 12;
+    }
+    // no route found: wall ahead? steer around it (or climb it)
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    if (castMap(room.map, p.x, p.y + 0.9, p.z, fx, 0, fz, 2.2) < 2.2) {
+    const routed = !!brain.path && brain.pathFor === w;
+    if (!atGoal && !routed && castMap(room.map, p.x, p.y + 0.9, p.z, fx, 0, fz, 2.2) < 2.2) {
       s = brain.strafe; f = 0.6;
       if (now > brain.strafeUntil) { brain.strafe = Math.random() < 0.5 ? 1 : -1; brain.strafeUntil = now + 700; }
       if (castMap(room.map, p.x, p.y + 0.9, p.z, fx, 0, fz, 1.0) < 1.0) jump = true; // mantle low cover
@@ -285,7 +326,7 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
   if (fire) sprint = false;
 
   // turn towards the desired heading at a limited rate
-  const maxTurn = TURN_RATE * (0.6 + sk * 0.8) * TICK;
+  const maxTurn = TURN_RATE * (0.4 + sk * 1.0) * TICK;
   p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(wantYaw - p.yaw), -maxTurn, maxTurn));
   p.pitch = clamp(p.pitch + clamp(wantPitch - p.pitch, -maxTurn, maxTurn), -1.4, 1.4);
 
@@ -302,8 +343,8 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       // pull against the recoil pattern: sharp bots control most of it, clumsy ones barely
       const w = p.weapon;
       const [ry, rp] = recoilOffset(w, recoverRecoil(w, p.rn, (now - p.lastShot) / 1000), recoilScale(ads === 1, p.cr));
-      const comp = 0.25 + sk * 0.7;
-      const shake = (1 - sk) * 0.012;
+      const comp = 0.05 + sk * 0.85;
+      const shake = (1 - sk) * 0.02;
       shoot(room, p, { yaw: p.yaw - ry * comp + rand(-shake, shake), pitch: p.pitch - rp * comp + rand(-shake, shake), ads, d: 40 }, now);
     }
   }

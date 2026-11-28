@@ -9,6 +9,7 @@ import { flagPoints } from '@shared/flags';
 import type { Player } from './Player';
 import { Recorder } from './systems/replay';
 import type { ReplayClip } from '@shared/protocol';
+import type { SndState } from './systems/snd';
 
 /** Something bots can hear: a shot, an explosion, footsteps. */
 export interface Noise { x: number; z: number; t: number; team: number; r: number; id: number }
@@ -47,6 +48,8 @@ export class Room {
   /** Best highlight of the round so far (pending = waiting for the clip to be cut). */
   potg: { score: number; name: string; title: string; clip: ReplayClip } | null = null;
   potgPending: { score: number; at: number } | null = null;
+  /** Search & Destroy round state (null until the first round starts). */
+  snd: SndState | null = null;
 
   /** True when the room cycles through several maps. */
   get rotating(): boolean { return this.rotation.length > 1; }
@@ -97,6 +100,7 @@ export class Room {
     this.noises = [];
     this.potg = null;
     this.potgPending = null;
+    this.snd = null;
     this.rec.clear();
     this.uavUntil = [0, 0];
     this.jamUntil = [0, 0];

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MapBox, MapDef, Material } from '@shared/maps';
 import { floorTexture, surfaceMaterial } from './textures';
 import type { Theme } from './themes';
+import { placeModel, preloadModels } from './models/furniture';
 
 /** BoxGeometry whose UVs are scaled so textures keep a constant world size (`tile` metres per repeat). */
 function boxGeo(w: number, h: number, d: number, tile: number): THREE.BoxGeometry {
@@ -217,7 +218,20 @@ export class World {
 
     // geometry (props get detailed models)
     const propMats = new Map<string, THREE.Material>();
+    const alive = () => this.arena === arena;
+    void preloadModels([...map.boxes.flatMap((b) => (b.model ? [b.model] : [])), ...map.decor.map((d) => d.model)]);
     for (const b of map.boxes) {
+      if (b.prop === 'furniture' && b.model) {
+        const at = { x: (b.x0 + b.x1) / 2, y: b.y0, z: (b.z0 + b.z1) / 2, w: b.x1 - b.x0, d: b.z1 - b.z0, h: b.y1 - b.y0, face: b.face ?? 0 };
+        void placeModel(b.model, at, arena, alive).then((ok) => {
+          if (ok || !alive()) return;
+          // model unavailable: draw the collision box so nothing invisible blocks you
+          const m = new THREE.Mesh(boxGeo(at.w, at.h, at.d, theme.surfaces[b.mat].tile), mats[b.mat]);
+          m.position.set(at.x, at.y + at.h / 2, at.z);
+          arena.add(m);
+        });
+        continue;
+      }
       if (b.prop) { buildProp(b, theme, arena, propMats); continue; }
       const m = new THREE.Mesh(boxGeo(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, theme.surfaces[b.mat].tile), mats[b.mat]);
       m.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
@@ -225,6 +239,8 @@ export class World {
       m.receiveShadow = true;
       arena.add(m);
     }
+
+    for (const d of map.decor) void placeModel(d.model, d, arena, alive);
 
     // lamps: real lights for the closest-to-centre ones (as many as the preset allows), indoor fixtures always glow
     const fixture = new THREE.MeshBasicMaterial({ color: theme.lamp.indoor });
@@ -259,7 +275,7 @@ export class World {
     const seen = new Set<{ dispose(): void }>();
     this.arena.traverse((o) => {
       if (o instanceof THREE.PointLight) { o.dispose(); return; }
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!(o instanceof THREE.Mesh) || o.userData.shared) return;
       seen.add(o.geometry as THREE.BufferGeometry);
       for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
         const m = mat as THREE.MeshStandardMaterial;

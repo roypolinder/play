@@ -2,9 +2,10 @@ import { buildDustbowl } from './dustbowl';
 import { buildFrostbite } from './frostbite';
 import { buildNeon } from './neon';
 import { buildWarehouse } from './warehouse';
+import { buildOldtown } from './oldtown';
 import type { MapDef, MapId } from './types';
 
-export type { MapDef, MapId, MapBox, Material, Spawn } from './types';
+export type { MapDef, MapId, MapBox, Material, Spawn, Decor, SndDef } from './types';
 
 /** To add a map: write a builder in this folder, add its id to MapId (types.ts), register it here, then add a theme in client/render/themes.ts. */
 export const MAPS: Record<MapId, MapDef> = {
@@ -12,6 +13,7 @@ export const MAPS: Record<MapId, MapDef> = {
   dustbowl: buildDustbowl(),
   frostbite: buildFrostbite(),
   neon: buildNeon(),
+  oldtown: buildOldtown(),
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 export const DEFAULT_MAP: MapId = 'warehouse';

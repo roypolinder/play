@@ -111,4 +111,23 @@ export const THEMES: Record<MapId, Theme> = {
     lamp: { color: 0x40d8ff, intensity: 14, indoor: 0xff4fb0, indoorIntensity: 10 },
     soft: '#1d1640',
   },
+  oldtown: {
+    sky: { top: 0x4a86c8, bottom: 0xe8d8c0, sunDir: [-0.4, 0.55, 0.45], stars: false },
+    fog: { color: 0xd9cdb8, near: 40, far: 150 },
+    hemi: { sky: 0xfff1dc, ground: 0x7a6a52, intensity: 1.15 },
+    sun: { color: 0xffe3bc, intensity: 2.8, pos: [-30, 45, 34] },
+    floor: { style: 'asphalt', base: '#77736b', accent: '#000000' },
+    surfaces: {
+      wall: { style: 'adobe', base: '#d8cbb3', accent: '#b5a283', tile: 3, roughness: 0.95, metalness: 0 },
+      concrete: { style: 'concrete', base: '#8a7f72', accent: '#000000', tile: 3, roughness: 0.95, metalness: 0 },
+      crate: { style: 'crate', base: '#a2774a', accent: '#5f3f21', tile: 2, roughness: 0.85, metalness: 0 },
+      thin: { style: 'crate', base: '#9b7a52', accent: '#6b4c2c', tile: 1.5, roughness: 0.9, metalness: 0 },
+      metal: { style: 'metal', base: '#6b2f2a', accent: '#c9c3b8', tile: 3, roughness: 0.4, metalness: 0.45 },
+    },
+    strips: null,
+    css: '#d9a066',
+    props: { barrel: 0x3e6b3a, stripe: 0xd23a2a, sand: 0x9a8865, wood: 0x8d6438 },
+    lamp: { color: 0xffd9a0, intensity: 7, indoor: 0xffe6c0, indoorIntensity: 6 },
+    soft: '#7a3b32',
+  },
 };

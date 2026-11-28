@@ -44,6 +44,8 @@ export function parseClientMessage(raw: string): ClientMsg | null {
     case 'loadout': return { t: 'loadout', l: o.l };
     case 'pong': return isNum(o.n) ? { t: 'pong', n: o.n } : null;
     case 'chat': return typeof o.m === 'string' ? { t: 'chat', m: o.m } : null;
+    case 'act':
+      return { t: 'act', on: o.on === 1 ? 1 : 0 };
     case 'mark':
       if (!isNum(o.yaw) || !isNum(o.pitch)) return null;
       return { t: 'mark', yaw: o.yaw, pitch: o.pitch };

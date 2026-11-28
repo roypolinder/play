@@ -1,5 +1,43 @@
 import { GFX_PRESETS, type GfxPreset, type Settings } from '../core/Settings';
 import { $, el } from './dom';
+import { ACTIONS, DEFAULT_BINDINGS, actionsFor, codeLabel, type Bindings } from '../input/bindings';
+import type { Input } from '../input/Input';
+
+/** Settings > Controls: click a binding, then press a key / mouse button / scroll (Esc clears it). */
+export function bindControlsPanel(input: Input): void {
+  const box = $('bindlist');
+  const render = () => {
+    box.innerHTML = '';
+    let group = '';
+    for (const a of ACTIONS) {
+      if (a.group !== group) { group = a.group; box.appendChild(el('div', 'bindgroup', group.toUpperCase())); }
+      const row = el('div', 'bindrow');
+      row.appendChild(el('span', '', a.label));
+      for (const slot of [0, 1] as const) {
+        const code = input.binds[a.id][slot];
+        const clash = actionsFor(input.binds, code).filter((x) => x !== a.id);
+        const b = el('button', `bindbtn${clash.length ? ' clash' : ''}`, codeLabel(code));
+        if (clash.length) b.title = `Also bound to: ${clash.map((c) => ACTIONS.find((x) => x.id === c)?.label).join(', ')}`;
+        b.onclick = (e) => {
+          e.preventDefault();
+          b.textContent = 'Press a key…';
+          b.classList.add('wait');
+          // ignore this very click as the new binding
+          setTimeout(() => input.captureNext((c) => {
+            const next: Bindings = structuredClone(input.binds);
+            next[a.id][slot] = c;
+            input.setBindings(next);
+            render();
+          }), 0);
+        };
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+  };
+  $('bind-reset').onclick = () => { input.setBindings(structuredClone(DEFAULT_BINDINGS)); render(); };
+  render();
+}
 
 /** Binds the settings sliders and the graphics preset buttons to the persisted Settings object. */
 export function bindSettingsPanel(settings: Settings): void {
