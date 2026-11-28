@@ -261,19 +261,25 @@ describe('search & destroy', () => {
     const A = (await connectBot(ctx.url, ctx.origin, { name: 'Ref', room: 'snd1', map: 'oldtown', mode: { mode: 'snd', teamSize: 3, bots: true, scoreLimit: 20, difficulty: 'hard' } }))!;
     const r = room('snd1');
     const me = r.players.get(A.id)!;
-    // the human watches from far away and can't be shot, so the round is decided by the bomb
+    // This tests the bomb run (finding the way from the spawn into a site and planting), not who wins the fights:
+    // everyone is kept protected (bots don't shoot protected players), so no round ends by elimination first.
     const t0 = Date.now();
     let planted = false;
     while (Date.now() - t0 < 40000 && !planted) {
-      if (me.alive) Object.assign(me, { protectUntil: Date.now() + 5000 });
-      // humans are preferred as carrier: hand it to a bot so the test doesn't wait on our idle player
-      if (r.snd?.carrier === me.id) r.snd.carrier = [...r.players.values()].find((p) => p.isBot && p.team === r.snd!.attackers)?.id ?? 0;
-      planted = !!r.snd?.planted;
+      const s = r.snd;
+      for (const p of r.players.values()) p.protectUntil = Date.now() + 5000;
+      // humans are preferred as carrier: hand the bomb to a bot so the test doesn't wait on our idle player
+      if (s && !s.planted && (s.carrier === me.id || (!s.carrier && s.drop))) {
+        const bot = [...r.players.values()].find((p) => p.isBot && p.alive && p.team === s.attackers);
+        if (bot) { s.carrier = bot.id; s.drop = null; }
+      }
+      planted = !!s?.planted;
       await sleep(250);
     }
-    expect(r.snd?.round).toBeGreaterThanOrEqual(1);
-    expect(planted || A.events.some((e) => e.t === 'sndend')).toBe(true);
-    expect(A.events.some((e) => e.t === 'snd')).toBe(true);
+    const s = r.snd!;
+    expect(planted, `round ${s.round} ${s.phase}, carrier ${s.carrier}`).toBe(true);
+    const site = s.planted && r.map.snd!.sites.find((q) => q.name === s.planted!.site)!;
+    expect(site && Math.hypot(s.planted!.x - site.x, s.planted!.z - site.z)).toBeLessThan(site ? site.r : 0);
     A.ws.close();
   }, 50000);
 
