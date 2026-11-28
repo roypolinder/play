@@ -22,17 +22,18 @@ export class Account {
   }
 
   /** Returns an error message, or '' on success. */
-  async auth(kind: 'login' | 'register', name: string, pass: string): Promise<string> {
+  async auth(kind: 'login' | 'register' | 'resend', name: string, pass: string, email = ''): Promise<{ error?: string; pending?: boolean }> {
     try {
-      const r = await fetch(`/api/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, pass }) });
-      if (r.status === 429) return 'Too many attempts. Wait a minute.';
-      const body = (await r.json()) as AuthResult & { error?: string };
-      if (!r.ok) return body.error ?? 'Failed.';
+      const r = await fetch(`/api/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, pass, email }) });
+      if (r.status === 429 && kind === 'login') return { error: 'Too many attempts. Wait a minute.' };
+      const body = (await r.json()) as AuthResult & { error?: string; pending?: boolean };
+      if (!r.ok) return { error: body.error ?? 'Failed.' };
+      if (body.pending) return { pending: true };
       this.token = body.token;
       store.set(KEY, body.token);
       this.set(body.profile);
-      return '';
-    } catch { return 'Could not reach the server.'; }
+      return {};
+    } catch { return { error: 'Could not reach the server.' }; }
   }
 
   async logout(): Promise<void> {

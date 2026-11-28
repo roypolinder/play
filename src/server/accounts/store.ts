@@ -10,6 +10,7 @@ import type { AuthResult, LeaderRow, Profile } from '@shared/api';
 import { DEFAULT_CLASSES, sanitizeLoadout } from '@shared/loadout';
 import { levelFor } from '@shared/progression';
 import { START_MMR } from '@shared/ranks';
+import { normaliseEmail } from './mailer';
 
 const scrypt = promisify(crypto.scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 const NAME_RE = /^[A-Za-z0-9_.-]{3,16}$/;
@@ -22,12 +23,19 @@ interface Account {
   xp: number; kills: number; deaths: number; wins: number; losses: number;
   mmr?: number; rGames?: number; rWins?: number;
   friends?: string[];
+  /** Normalised email (one account per mailbox). Accounts from before email confirmation have none. */
+  email?: string;
+  /** false = waiting for the confirmation link. Missing = confirmed (older accounts). */
+  verified?: boolean;
+  vHash?: string; vExp?: number; vSent?: number[];
   classes: unknown[] | null;
 }
 interface Db { accounts: Record<string, Account>; sessions: Record<string, { key: string; exp: number }> }
 
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
-export type AuthError = 'name' | 'password' | 'taken' | 'credentials' | 'full';
+export type AuthError = 'name' | 'password' | 'taken' | 'credentials' | 'full' | 'email' | 'emailtaken' | 'unverified' | 'cooldown';
+export interface Pending { pending: true; email: string; token: string }
+const VERIFY_MS = 24 * 3600 * 1000;
 
 export class AccountStore {
   private db: Db = { accounts: {}, sessions: {} };
@@ -67,9 +75,22 @@ export class AccountStore {
     return token;
   }
 
-  async register(name: string, pass: string): Promise<AuthResult | AuthError> {
+  /** Remove accounts that never confirmed their email (frees the name and the address). */
+  private purgeUnverified(now: number): void {
+    for (const [k, a] of Object.entries(this.db.accounts)) if (a.verified === false && (a.vExp ?? 0) < now) delete this.db.accounts[k];
+  }
+
+  /**
+   * `verify`: require email confirmation. Returns a pending result (with the token to mail) instead of a session.
+   * One account per (normalised) email address.
+   */
+  async register(name: string, pass: string, rawEmail = '', verify = false): Promise<AuthResult | Pending | AuthError> {
     if (!NAME_RE.test(name)) return 'name';
     if (typeof pass !== 'string' || pass.length < 6 || pass.length > 100) return 'password';
+    this.purgeUnverified(Date.now());
+    const email = normaliseEmail(String(rawEmail));
+    if (verify && !email) return 'email';
+    if (email && Object.values(this.db.accounts).some((a) => a.email === email)) return 'emailtaken';
     const key = name.toLowerCase();
     if (this.db.accounts[key]) return 'taken';
     if (Object.keys(this.db.accounts).length >= MAX_ACCOUNTS) return 'full';
@@ -77,8 +98,48 @@ export class AccountStore {
     const hash = (await scrypt(pass, salt, 32)).toString('hex');
     if (this.db.accounts[key]) return 'taken'; // lost a race while hashing
     const a: Account = { name, salt: salt.toString('hex'), hash, created: Date.now(), xp: 0, kills: 0, deaths: 0, wins: 0, losses: 0, classes: null };
+    if (email) a.email = email;
     this.db.accounts[key] = a;
+    if (verify && email) {
+      a.verified = false;
+      const token = this.newVerifyToken(a);
+      this.save();
+      return { pending: true, email, token };
+    }
     return { token: this.issue(key), profile: this.profile(a) };
+  }
+
+  private newVerifyToken(a: Account): string {
+    const token = crypto.randomBytes(24).toString('hex');
+    a.vHash = sha(token);
+    a.vExp = Date.now() + VERIFY_MS;
+    a.vSent = [...(a.vSent ?? []).filter((t) => Date.now() - t < VERIFY_MS), Date.now()];
+    return token;
+  }
+
+  /** Confirm an email from the link. Returns true on success. */
+  verifyEmail(token: unknown): boolean {
+    if (typeof token !== 'string' || token.length !== 48) return false;
+    const h = sha(token), now = Date.now();
+    const a = Object.values(this.db.accounts).find((x) => x.vHash === h && (x.vExp ?? 0) > now);
+    if (!a) return false;
+    a.verified = true; delete a.vHash; delete a.vExp;
+    this.save();
+    return true;
+  }
+
+  /** New confirmation mail for an unconfirmed account (needs the password; 60 s cooldown, 5 per day). */
+  async resend(name: string, pass: string): Promise<{ email: string; token: string } | AuthError> {
+    const a = this.db.accounts[String(name).toLowerCase()];
+    const salt = a ? Buffer.from(a.salt, 'hex') : Buffer.alloc(16);
+    const hash = await scrypt(String(pass).slice(0, 100), salt, 32);
+    if (!a || !crypto.timingSafeEqual(hash, Buffer.from(a.hash, 'hex'))) return 'credentials';
+    if (a.verified !== false || !a.email) return 'credentials';
+    const sent = a.vSent ?? [];
+    if (Date.now() - (sent[sent.length - 1] ?? 0) < 60_000 || sent.length >= 5) return 'cooldown';
+    const token = this.newVerifyToken(a);
+    this.save();
+    return { email: a.email, token };
   }
 
   async login(name: string, pass: string): Promise<AuthResult | AuthError> {
@@ -88,6 +149,7 @@ export class AccountStore {
     const salt = a ? Buffer.from(a.salt, 'hex') : Buffer.alloc(16);
     const hash = await scrypt(String(pass).slice(0, 100), salt, 32);
     if (!a || !crypto.timingSafeEqual(hash, Buffer.from(a.hash, 'hex'))) return 'credentials';
+    if (a.verified === false) return 'unverified';
     return { token: this.issue(key), profile: this.profile(a) };
   }
 
@@ -143,6 +205,12 @@ export class AccountStore {
       ranked: all.filter((a) => (a.rGames ?? 0) > 0).sort((x, y) => (y.mmr ?? START_MMR) - (x.mmr ?? START_MMR)).slice(0, limit).map(row),
       xp: [...all].sort((x, y) => y.xp - x.xp).slice(0, limit).map(row),
     };
+  }
+
+  /** Drop an unconfirmed account (e.g. the email could not be sent). */
+  cancelPending(name: string): void {
+    const k = String(name).toLowerCase();
+    if (this.db.accounts[k]?.verified === false) { delete this.db.accounts[k]; this.save(); }
   }
 
   logout(token: string): void { delete this.db.sessions[sha(token)]; this.save(); }

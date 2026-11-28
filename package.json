@@ -18,11 +18,13 @@
     "node": ">=20"
   },
   "dependencies": {
+    "nodemailer": "^10.6.1",
     "three": "^0.170.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",

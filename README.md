@@ -85,3 +85,25 @@ Guests can still play without an account.
 Pick *Domination* in Custom Game. Three capture points per map (placed automatically on open ground, `src/shared/flags.ts`).
 Stand on a point alone to capture it (5 s); each point you hold scores 1 point per second for your team. Kills don't score;
 the target is the score limit × 4. Bots go for the flags.
+
+## Email confirmation
+
+Registering asks for an email address and sends a confirmation link; the account can only sign in after it is opened.
+One account per mailbox (Gmail dots and `+tags` count as the same mailbox), unconfirmed accounts are deleted after 24 h,
+and each IP may create 4 accounts per hour. Configure SMTP in `/etc/callofjemoeder.env`:
+
+    SMTP_URL=smtps://USER:PASSWORD@smtp.yourprovider.com:465
+    MAIL_FROM="Call of Jemoeder <no-reply@play.polinderit.nl>"
+    PUBLIC_URL=https://play.polinderit.nl     # optional, defaults to the first ALLOWED_ORIGINS entry
+
+Without `SMTP_URL` email confirmation is off (the server logs a warning). Any SMTP provider works (your mail host, Brevo, Mailgun, ...).
+
+## Anti-cheat
+
+The server is authoritative (movement, damage, fire rate) and only sends enemies a player can see. On top of that
+`src/server/anticheat/` scores suspicious behaviour: impossible turn speeds, silent aim (shot aim differs from the view),
+aiming precisely at enemies behind walls, rapid fire, command floods and inhuman accuracy / headshot rates.
+Suspicion decays over time; crossing the threshold kicks the player, a second kick within a day is a 24 h ban and a third a 7 day
+ban (by IP and by account). Everything is logged to `$DATA_DIR/anticheat.log` (JSON lines); bans are in `$DATA_DIR/bans.json`
+(delete an entry to unban). `AC_MODE=dry` only logs (use this first to check for false positives), `AC_MODE=off` disables it.
+No client-side check can be trusted, so none are relied on.

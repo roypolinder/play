@@ -2,15 +2,20 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, type Config } from './config';
 import path from 'node:path';
 import { AccountStore } from './accounts/store';
+import { AntiCheat } from './anticheat/AntiCheat';
+import { createMailer, type Mailer } from './accounts/mailer';
 import { createHttpServer } from './http';
 import { GameServer } from './game/GameServer';
 import { attachGateway } from './net/gateway';
 
 /** Build a runnable server (not yet listening). Exposed for integration tests. */
-export function createServer(cfg: Config) {
+export function createServer(cfg: Config, deps: { mailer?: Mailer | null } = {}) {
   const accounts = new AccountStore(cfg.dataDir ? path.join(cfg.dataDir, 'accounts.json') : null);
-  const game = new GameServer(cfg, accounts);
-  const http = createHttpServer(cfg.distDir, game, accounts);
+  const ac = new AntiCheat({ enabled: cfg.acMode !== 'off', dryRun: cfg.acMode === 'dry', dir: cfg.dataDir });
+  const game = new GameServer(cfg, accounts, ac);
+  const mailer = deps.mailer !== undefined ? deps.mailer : createMailer(cfg.smtpUrl, cfg.mailFrom);
+  if (!mailer) console.warn('[callofjemoeder] SMTP_URL not set: email confirmation is OFF (anyone can register without confirming an address)');
+  const http = createHttpServer(cfg.distDir, game, accounts, { mailer, publicUrl: cfg.publicUrl, registerPerHour: cfg.registerPerHour });
   const gateway = attachGateway(http, game, cfg);
   game.start();
   return {

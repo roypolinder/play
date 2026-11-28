@@ -9,7 +9,7 @@ const onError = (e: unknown) => errors.push(e);
 beforeAll(async () => {
   process.on('uncaughtException', onError);
   process.on('unhandledRejection', onError);
-  ctx = await startServer({ MAX_PER_ROOM: '8' });
+  ctx = await startServer({ MAX_PER_ROOM: '8', AC_MODE: 'off' });
 });
 afterAll(async () => {
   process.off('uncaughtException', onError);

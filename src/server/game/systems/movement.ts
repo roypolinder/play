@@ -14,9 +14,11 @@ export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
     if (seq <= p.lastSeq) continue;
     p.lastSeq = seq;
     if (f !== 0 || s !== 0 || j === 1 || Math.abs(yaw - p.yaw) > 1e-3 || Math.abs(pitch - p.pitch) > 1e-3) p.lastActive = now;
-    if (p.tokens < 1 || !p.alive) continue;
+    if (p.tokens < 1) { p.room.ac?.onDroppedCommands(p, 1, now); continue; }
+    if (!p.alive) continue;
     p.tokens--;
     const wy = wrapAngle(yaw);
+    p.room.ac?.onCommand(p, wy, clamp(pitch, -1.55, 1.55), now);
     stepMove(p, { f, s, j: j === 1, yaw: wy, c: cr === 1, l: ln ?? 0 }, p.room.map);
     p.yaw = wy;
     p.pitch = clamp(pitch, -1.55, 1.55);

@@ -6,6 +6,7 @@ import type { TeamId } from '@shared/teams';
 import type { StreakId } from '@shared/streaks';
 import type { WeaponDef } from '@shared/weapons';
 import type { Session } from '../net/session';
+import { newAcState, type AcState } from '../anticheat/AntiCheat';
 import type { Room } from './Room';
 
 export interface HistEntry { t: number; x: number; y: number; z: number; cr: boolean; ln: number }
@@ -26,6 +27,8 @@ export class Player implements MoveState {
   /** Account key when logged in (stats and XP are saved), else null. */
   account: string | null = null;
   isBot = false;
+  /** Anti-cheat bookkeeping. */
+  ac: AcState = newAcState();
   /** Secret handed out at join: lets the same client take this player back after a dropped connection. */
   readonly rejoin = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   /** Set while the connection is gone and the slot is being held (reconnect grace period). */

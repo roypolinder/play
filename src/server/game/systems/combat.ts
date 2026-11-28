@@ -42,6 +42,7 @@ interface ShootInput { yaw: number; pitch: number; ads: 0 | 1; d: number }
 /** Authoritative hitscan with lag compensation. */
 export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void {
   if (!p.alive || room.state !== 'play') return;
+  room.ac?.onFireAttempt(p, now);
   tickWeapon(p, now);
   const w = p.weapon;
   if (now < p.nextFire || p.reloading) return;
@@ -71,6 +72,7 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
   }
 
   const ends: Vec3[] = [];
+  let hitDist = 0;
   const dmgBy = new Map<Player, { d: number; head: boolean }>();
   for (let i = 0; i < w.pellets; i++) {
     const ang = Math.random() * Math.PI * 2;
@@ -95,11 +97,13 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
       const [full, min, minMult] = w.falloff;
       let d = w.dmg * (head ? w.head : 1);
       if (best > full) d *= Math.max(minMult, 1 - ((best - full) / (min - full)) * (1 - minMult));
+      if (!hitDist) hitDist = best;
       const e = dmgBy.get(hit) ?? { d: 0, head: false };
       e.d += d; e.head = e.head || head;
       dmgBy.set(hit, e);
     }
   }
+  room.ac?.onShot(room, p, { yaw, pitch }, { hit: dmgBy.size > 0, head: [...dmgBy.values()].some((e) => e.head), dist: hitDist }, now);
   room.broadcast({ t: 'shot', id: p.id, w: w.id, sil: w.silent ? 1 : 0, o: [r2(ox), r2(oy), r2(oz)], e: ends }, p);
 
   for (const [q, { d, head }] of dmgBy) {

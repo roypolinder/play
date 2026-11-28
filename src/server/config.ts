@@ -21,6 +21,15 @@ export interface Config {
   unlockAll: boolean;
   /** How long a dropped player's slot is held for a reconnect (ms). */
   rejoinGraceMs: number;
+  /** Anti-cheat: AC_MODE=enforce (default) kicks/bans, dry = only logs, off = disabled. */
+  acMode: 'enforce' | 'dry' | 'off';
+  /** SMTP connection URL for confirmation emails; empty = email confirmation disabled. */
+  smtpUrl: string;
+  mailFrom: string;
+  /** Public base URL used in email links. */
+  publicUrl: string;
+  /** New accounts allowed per IP per hour. */
+  registerPerHour: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -37,5 +46,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir: env.DATA_DIR ?? 'data',
     unlockAll: env.UNLOCK_ALL === '1',
     rejoinGraceMs: num(env.REJOIN_GRACE_MS, 25_000),
+    smtpUrl: env.SMTP_URL ?? '',
+    mailFrom: env.MAIL_FROM || 'Call of Jemoeder <no-reply@localhost>',
+    publicUrl: (env.PUBLIC_URL || (env.ALLOWED_ORIGINS || '').split(',')[0] || 'http://localhost:3000').trim().replace(/\/$/, ''),
+    registerPerHour: num(env.REGISTER_PER_HOUR, 4),
+    acMode: env.AC_MODE === 'dry' ? 'dry' : env.AC_MODE === 'off' ? 'off' : 'enforce',
   };
 }

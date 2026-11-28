@@ -1,4 +1,5 @@
 import type { AccountStore } from '../accounts/store';
+import type { AntiCheat } from '../anticheat/AntiCheat';
 import type { ServerMsg } from '@shared/protocol';
 import type { GrenadeState } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
@@ -23,6 +24,7 @@ export class Room {
   score: [number, number] = [0, 0];
   /** Set by the RoomManager; receives XP and stats for logged-in players. */
   accounts: AccountStore | null = null;
+  ac: AntiCheat | null = null;
   uavUntil: [number, number] = [0, 0];
   /** Per team: until when its minimap is jammed by an enemy Counter-UAV. */
   jamUntil: [number, number] = [0, 0];

@@ -90,6 +90,10 @@ ENV
   $SUDO chmod 644 "$ENV_FILE"
 fi
 
+if ! $SUDO grep -q '^SMTP_URL=' "$ENV_FILE"; then
+  printf '\n\033[1;33m!! Email confirmation is OFF: SMTP_URL is not set in %s.\033[0m\n   Add these lines and run: sudo systemctl restart %s\n     SMTP_URL=smtps://USER:PASSWORD@smtp.yourprovider.com:465\n     MAIL_FROM="Call of Jemoeder <no-reply@%s>"\n   Until then anyone can register without confirming an email address.\n' "$ENV_FILE" "$SERVICE" "$DOMAIN"
+fi
+
 # --- systemd unit
 say "Installing systemd service"
 NODE_BIN="$(command -v node)"

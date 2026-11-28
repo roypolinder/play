@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { RoomInfo } from '@shared/api';
 import type { LobbyEntry } from '@shared/lobby';
 import type { AccountStore } from './accounts/store';
+import type { Mailer } from './accounts/mailer';
 import { MAX_ROOM_NAME } from '@shared/constants';
 import { clientIp } from './net/ip';
 
@@ -32,9 +33,13 @@ const API_LIMIT = { windowMs: 10_000, max: 20 };
 
 /** Static file server for the built client, plus /healthz and the small read-only room API. */
 const AUTH_LIMIT = { windowMs: 60_000, max: 12 };
+const REGISTER_LIMIT = { windowMs: 3600_000, max: 4 }; // new accounts per IP per hour
+export interface MailCtx { mailer: Mailer | null; publicUrl: string; /** new accounts per IP per hour */ registerPerHour?: number }
 const ERR_TEXT: Record<string, string> = {
   name: 'Name must be 3-16 letters, numbers, _ . -', password: 'Password must be 6-100 characters.',
   taken: 'That name is taken.', credentials: 'Wrong name or password.', full: 'Registration is closed.',
+  email: 'Enter a valid email address.', emailtaken: 'That email address already has an account.',
+  unverified: 'Confirm your email first: open the link we sent you (check spam).', cooldown: 'Please wait a minute before asking for another email.',
 };
 
 function readJson(req: http.IncomingMessage, cb: (body: Record<string, unknown> | null) => void): void {
@@ -47,19 +52,25 @@ function readJson(req: http.IncomingMessage, cb: (body: Record<string, unknown> 
   req.on('error', () => cb(null));
 }
 
-export function createHttpServer(distDir: string, api: HttpApi, accounts: AccountStore | null = null): http.Server {
+export function createHttpServer(distDir: string, api: HttpApi, accounts: AccountStore | null = null, mail: MailCtx = { mailer: null, publicUrl: '' }): http.Server {
   const root = path.resolve(distDir);
   const hits = new Map<string, { start: number; n: number }>();
   const authHits = new Map<string, { start: number; n: number }>();
+  const regHits = new Map<string, { start: number; n: number }>();
   const server = http.createServer((req, res) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     let urlPath: string;
     try { urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      if (accounts && urlPath.startsWith('/api/')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api)); return; }
+      if (accounts && urlPath.startsWith('/api/')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api), mail, regHits); return; }
       res.writeHead(405).end(); return;
     }
-    if (accounts && (urlPath === '/api/me' || urlPath === '/api/friends')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api)); return; }
+    if (accounts && urlPath === '/api/verify') {
+      const token = new URL(req.url ?? '/', 'http://x').searchParams.get('token');
+      res.writeHead(302, { Location: accounts.verifyEmail(token) ? '/?verified=1' : '/?verified=0', 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    if (accounts && (urlPath === '/api/me' || urlPath === '/api/friends')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api), mail, regHits); return; }
     if (urlPath === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); return; }
     if (urlPath.startsWith('/api/')) {
       // throttle per IP so room codes can't be scanned
@@ -108,7 +119,7 @@ const json = (res: http.ServerResponse, code: number, body: unknown): void => {
 };
 const bearer = (req: http.IncomingMessage): string => /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
 
-function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string, accounts: AccountStore, authHits: Map<string, { start: number; n: number }>, whereIs: (key: string) => string | null): void {
+function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string, accounts: AccountStore, authHits: Map<string, { start: number; n: number }>, whereIs: (key: string) => string | null, mail: MailCtx, regHits: Map<string, { start: number; n: number }>): void {
   if (urlPath === '/api/friends' && req.method === 'GET') {
     const key = accounts.keyFor(bearer(req));
     if (!key) { json(res, 401, { error: 'Not signed in.' }); return; }
@@ -128,19 +139,45 @@ function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, u
     return;
   }
   if (req.method !== 'POST' && req.method !== 'PUT') { res.writeHead(405).end(); return; }
-  if (urlPath === '/api/register' || urlPath === '/api/login') {
+  if (urlPath === '/api/register' || urlPath === '/api/login' || urlPath === '/api/resend') {
     const ip = clientIp(req), now = Date.now();
     const h = authHits.get(ip);
     if (!h || now - h.start > AUTH_LIMIT.windowMs) authHits.set(ip, { start: now, n: 1 });
     else if (++h.n > AUTH_LIMIT.max) { res.writeHead(429, { 'Retry-After': '60' }).end(); return; }
     if (authHits.size > 5000) authHits.clear();
+    if (urlPath === '/api/register') { // accounts are cheap to make: allow only a few per address per hour
+      const r = regHits.get(ip);
+      if (!r || now - r.start > REGISTER_LIMIT.windowMs) regHits.set(ip, { start: now, n: 1 });
+      else if (++r.n > (mail.registerPerHour ?? REGISTER_LIMIT.max)) { json(res, 429, { error: 'Too many new accounts from your network. Try again later.' }); return; }
+      if (regHits.size > 5000) regHits.clear();
+    }
     readJson(req, (b) => {
       if (!b || typeof b.name !== 'string' || typeof b.pass !== 'string') { json(res, 400, { error: 'Bad request.' }); return; }
-      const run = urlPath === '/api/register' ? accounts.register(b.name, b.pass) : accounts.login(b.name, b.pass);
-      void run.then((r) => {
-        if (typeof r === 'string') json(res, r === 'credentials' ? 401 : r === 'taken' ? 409 : 400, { error: ERR_TEXT[r] });
-        else json(res, 200, r);
-      }).catch(() => json(res, 500, { error: 'Server error.' }));
+      const fail = (r: string) => json(res, r === 'credentials' || r === 'unverified' ? 401 : r === 'taken' || r === 'emailtaken' ? 409 : r === 'cooldown' ? 429 : 400, { error: ERR_TEXT[r] });
+      const mailTo = async (name: string, email: string, token: string): Promise<boolean> => {
+        try {
+          await mail.mailer!.send(email, 'Confirm your Call of Jemoeder account', `Hi ${name},\n\nConfirm your account by opening this link (valid for 24 hours):\n${mail.publicUrl}/api/verify?token=${token}\n\nIf you did not sign up, ignore this email.`);
+          return true;
+        } catch { return false; }
+      };
+      if (urlPath === '/api/register') {
+        void accounts.register(b.name, b.pass, typeof b.email === 'string' ? b.email : '', mail.mailer !== null).then(async (r) => {
+          if (typeof r === 'string') { fail(r); return; }
+          if ('pending' in r) {
+            if (await mailTo(b.name as string, r.email, r.token)) json(res, 200, { pending: true });
+            else { accounts.cancelPending(b.name as string); json(res, 502, { error: 'Could not send the confirmation email. Try again later.' }); }
+            return;
+          }
+          json(res, 200, r);
+        }).catch(() => json(res, 500, { error: 'Server error.' }));
+      } else if (urlPath === '/api/resend') {
+        void accounts.resend(b.name, b.pass).then(async (r) => {
+          if (typeof r === 'string') { fail(r); return; }
+          if (await mailTo(b.name as string, r.email, r.token)) json(res, 200, { pending: true }); else json(res, 502, { error: 'Could not send the email.' });
+        }).catch(() => json(res, 500, { error: 'Server error.' }));
+      } else {
+        void accounts.login(b.name, b.pass).then((r) => { if (typeof r === 'string') fail(r); else json(res, 200, r); }).catch(() => json(res, 500, { error: 'Server error.' }));
+      }
     });
     return;
   }

@@ -48,6 +48,7 @@ export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
   p.nextFire = now + 300; p.nextGren = now + 500;
   p.bloom = 0; p.lastShot = 0;
   p.protectUntil = now + SPAWN_PROTECT_MS;
+  p.ac.ignoreUntil = now + 1500;
   p.hist = [];
   p.send({ t: 'respawn', x: r4(p.x), y: 0, z: r4(p.z), yaw: r2(p.yaw), mh: p.maxHp, spd: r4(p.spd), loadout: p.loadout });
 }

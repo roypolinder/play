@@ -6,9 +6,9 @@ import { loadConfig } from '../src/server/config';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function startServer(extra: Record<string, string> = {}) {
-  const cfg = loadConfig({ PORT: '0', HOST: '127.0.0.1', MAX_PER_IP: '20', DATA_DIR: '', UNLOCK_ALL: '1', REJOIN_GRACE_MS: '800', ...extra } as NodeJS.ProcessEnv);
-  const server = createServer(cfg);
+export async function startServer(extra: Record<string, string> = {}, deps: Parameters<typeof createServer>[1] = {}) {
+  const cfg = loadConfig({ PORT: '0', HOST: '127.0.0.1', MAX_PER_IP: '20', DATA_DIR: '', UNLOCK_ALL: '1', REGISTER_PER_HOUR: '1000', REJOIN_GRACE_MS: '800', ...extra } as NodeJS.ProcessEnv);
+  const server = createServer(cfg, deps);
   await server.listen(0, '127.0.0.1');
   const addr = server.http.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;

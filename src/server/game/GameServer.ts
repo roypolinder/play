@@ -8,6 +8,7 @@ import { isMapChoice } from '@shared/maps';
 import type { RoomInfo } from '@shared/api';
 import type { Config } from '../config';
 import type { AccountStore } from '../accounts/store';
+import type { AntiCheat } from '../anticheat/AntiCheat';
 import type { Session } from '../net/session';
 import type { Room } from './Room';
 import { Player } from './Player';
@@ -32,8 +33,8 @@ export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll' | 'rejoinGraceMs'>, readonly accounts: AccountStore | null = null) {
-    this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts);
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll' | 'rejoinGraceMs'>, readonly accounts: AccountStore | null = null, readonly ac: AntiCheat | null = null) {
+    this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts, ac);
   }
 
   start(): void {
@@ -175,6 +176,8 @@ export class GameServer {
     if (this.tryRejoin(session, msg)) return;
     let settings = sanitizeSettings(msg.mode, this.cfg.maxPerRoom, this.cfg.scoreLimit);
     const key = this.accounts?.keyFor(msg.token) ?? null;
+    const ban = this.ac?.banned(session.ip, key);
+    if (ban) { session.send({ t: 'err', m: `You are banned until ${new Date(ban.until).toLocaleString('en-GB')} (${ban.reason}).` }); session.close(); return; }
     const wantsRanked = !!msg.mode && typeof msg.mode === 'object' && (msg.mode as { ranked?: unknown }).ranked === true;
     if (wantsRanked) {
       if (!key) { session.send({ t: 'err', m: 'Ranked needs an account. Sign in first.' }); session.close(); return; }

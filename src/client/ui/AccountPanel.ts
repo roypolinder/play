@@ -7,15 +7,24 @@ import { $, show } from './dom';
 export class AccountPanel {
   constructor(private readonly account: Account, private readonly onSignedIn: () => void) {
     const name = $<HTMLInputElement>('acct-name'), pass = $<HTMLInputElement>('acct-pass');
-    const go = async (kind: 'login' | 'register') => {
+    const email = $<HTMLInputElement>('acct-email');
+    const go = async (kind: 'login' | 'register' | 'resend') => {
       this.msg('…', false);
-      const err = await account.auth(kind, name.value.trim(), pass.value);
-      if (err) this.msg(err, true); else { pass.value = ''; this.onSignedIn(); }
+      const r = await account.auth(kind, name.value.trim(), pass.value, email.value.trim());
+      if (r.pending) { this.msg(`We sent a confirmation link to ${email.value.trim() || 'your email'}. Open it, then sign in. (Check spam.)`, false); show($('acct-resend'), true); return; }
+      show($('acct-resend'), !!r.error?.includes('Confirm your email'));
+      if (r.error) this.msg(r.error, true); else { pass.value = ''; this.onSignedIn(); }
     };
     $('acct-login').onclick = () => void go('login');
-    $('acct-register').onclick = () => void go('register');
+    $('acct-register').onclick = () => {
+      if (email.classList.contains('hidden')) { show(email, true); this.msg('Enter your email address, then press Register again. We send a confirmation link.', false); return; }
+      void go('register');
+    };
+    $('acct-resend').onclick = () => void go('resend');
+    const verified = new URLSearchParams(location.search).get('verified');
+    if (verified) { this.msg(verified === '1' ? 'Email confirmed! You can sign in now.' : 'That confirmation link is invalid or expired. Register again or press "Resend email".', verified !== '1'); history.replaceState(null, '', location.pathname); }
     $('acct-logout').onclick = () => void account.logout();
-    for (const i of [name, pass]) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') void go('login'); });
+    for (const i of [name, pass, email]) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') void go('login'); });
     account.events.on('change', () => this.render());
     this.render();
   }
@@ -32,7 +41,7 @@ export class AccountPanel {
     show($('acct-user'), !!p);
     const nameInput = $<HTMLInputElement>('name');
     nameInput.disabled = !!p;
-    if (!p) { this.msg('Sign in to save your XP and classes.', false); return; }
+    if (!p) { if (!$('acct-msg').textContent) this.msg('Sign in to save your XP and classes.', false); return; }
     nameInput.value = p.name;
     const lvl = levelFor(p.xp);
     $('lvl').textContent = String(lvl);
