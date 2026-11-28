@@ -1,5 +1,5 @@
 /** Bot lifecycle: keep teams filled to `teamSize` with bots when the room allows it, and run their AI. */
-import { BOT_NAMES } from '@shared/lobby';
+import { BOT_NAMES, BOT_SKILL } from '@shared/lobby';
 import { DEFAULT_CLASSES, cloneLoadout } from '@shared/loadout';
 import type { Room } from '../Room';
 import { Player } from '../Player';
@@ -20,7 +20,8 @@ function addBot(room: Room, team: 0 | 1): void {
   const bot = new Player(room.nextId++, session, room, `[BOT] ${name}`, team, cls);
   bot.isBot = true;
   session.player = bot;
-  brains.set(bot, newBrain(0.4 + Math.random() * 0.35));
+  const [lo, hi] = BOT_SKILL[room.settings.difficulty];
+  brains.set(bot, newBrain(lo + Math.random() * (hi - lo)));
   room.players.set(bot.id, bot);
   spawnPlayer(room, bot);
 }

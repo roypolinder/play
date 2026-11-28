@@ -1,5 +1,6 @@
 import type { ClassEditor } from './ClassEditor';
 import { $, show } from './dom';
+import type { Difficulty } from '@shared/lobby';
 import { Lobby, randomCode, type JoinMode } from './Lobby';
 
 type Panel = 'home' | 'play' | 'class' | 'settings';
@@ -33,7 +34,7 @@ export class Screens {
     $('go-bots').onclick = () => {
       const code = randomCode('b');
       room.value = code;
-      cb.onJoin(name.value, code, { teamSize: 3, bots: true, scoreLimit: 30, isPublic: false });
+      cb.onJoin(name.value, code, { teamSize: 3, bots: true, scoreLimit: 30, difficulty: $<HTMLSelectElement>('h-diff').value as Difficulty, isPublic: false });
     };
     $('go-quick').onclick = async () => {
       this.error('Searching for a match…', false);

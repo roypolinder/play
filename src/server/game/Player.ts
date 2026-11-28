@@ -24,6 +24,11 @@ export class Player implements MoveState {
   /** Account key when logged in (stats and XP are saved), else null. */
   account: string | null = null;
   isBot = false;
+  /** Anti-wallhack: when each other player was last visible to this one (server time). */
+  seen = new Map<number, number>();
+  lastHurt = 0;
+  /** Id of whoever killed this player last (the kill cam needs to see them). */
+  killedBy = 0;
 
   // equipment
   loadout: Loadout;

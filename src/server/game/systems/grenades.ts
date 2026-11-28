@@ -42,6 +42,7 @@ export function detonate(room: Room, b: Blast, now: number): void {
     if (q.loadout.perks.includes('flak')) d *= 0.4;
     d = Math.max(1, Math.round(d));
     q.hp -= d;
+    q.lastHurt = now;
     q.send({ t: 'dmg', a: b.owner, hp: Math.max(0, Math.ceil(q.hp)), d });
     if (owner && q.id !== owner.id) owner.send({ t: 'hit', d, h: 0, k: q.hp <= 0 ? 1 : 0 });
     if (q.hp <= 0) killPlayer(room, q.id === b.owner ? null : owner, q, false, b.weapon);

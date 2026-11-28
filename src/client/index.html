@@ -80,6 +80,7 @@
       </div>
       <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
       <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <label>Bot difficulty <select id="h-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
       <div id="modes">
         <button id="go-bots" class="modecard"><b>PLAY VS BOTS</b><span>Instant action. Bots fill the teams. Share the room code to party up with friends.</span></button>
         <button id="go-quick" class="modecard"><b>QUICK MATCH</b><span>Random players. Real players only: the match starts when the 2v2 lobby is full.</span></button>
@@ -94,6 +95,7 @@
       <div class="formgrid">
         <label>Mode <select id="c-mode"><option value="1">1v1</option><option value="2" selected>2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="0">Open room (up to 8)</option></select></label>
         <label>Score to win <select id="c-score"><option>10</option><option>20</option><option selected>30</option><option>50</option></select></label>
+        <label>Bot difficulty <select id="c-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
         <label class="chk"><input type="checkbox" id="c-bots"> Fill empty slots with bots</label>
         <label class="chk"><input type="checkbox" id="c-public" checked> Show in public games</label>
       </div>

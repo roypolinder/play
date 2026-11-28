@@ -1,4 +1,4 @@
-import type { LobbyEntry, RoomSettings } from '@shared/lobby';
+import type { Difficulty, LobbyEntry, RoomSettings } from '@shared/lobby';
 import { MAPS } from '@shared/maps';
 import { $, el } from './dom';
 
@@ -20,6 +20,7 @@ export class Lobby {
       teamSize: Number($<HTMLSelectElement>('c-mode').value),
       scoreLimit: Number($<HTMLSelectElement>('c-score').value),
       bots: $<HTMLInputElement>('c-bots').checked,
+      difficulty: $<HTMLSelectElement>('c-diff').value as Difficulty,
       isPublic: $<HTMLInputElement>('c-public').checked,
     };
   }

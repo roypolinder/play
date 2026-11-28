@@ -72,6 +72,7 @@ export class Game {
 
   private uavUntil = 0;
   private jamUntil = 0;
+  private killerId = 0;
   private stepSoundTimer = 0;
   private roundOver = false;
   private deathAt = 0;
@@ -225,12 +226,14 @@ export class Game {
       this.uavUntil = now + m.me.uav;
       this.jamUntil = now + m.me.jam;
       this.local.streakKills = m.me.sk;
+      if (this.local.alive && m.me.hp > this.local.hp) this.local.hp = m.me.hp; // regeneration (damage arrives as its own message)
       this.local.ready = m.me.rd;
       this.ping = m.me.rtt;
       this.lastSnapAt = now;
     });
     net.on('board', () => this.remotes.prune());
     net.on('dead', (m) => {
+      this.killerId = m.by;
       this.local.alive = false;
       this.deathAt = performance.now();
       this.respawnMs = m.ms;
@@ -359,9 +362,14 @@ export class Game {
     const w = local.weapon;
     if (connected) {
       let roll = 0, ey = local.move.y;
+      // kill cam: after the fall, watch the world through your killer's eyes until you respawn
+      const killer = !local.alive && !this.roundOver && now - this.deathAt > 900 ? this.remotes.get(this.killerId) : undefined;
       if (!local.alive) { const k = Math.min(1, (now - this.deathAt) / 600); ey -= k * 1.2; roll = k * 0.6; }
       local.smooth(dt);
-      this.camera.firstPerson(local.move.x + local.visual.x, ey + local.visual.y, local.move.z + local.visual.z, local.yaw, local.pitch, roll, dt);
+      if (killer && !killer.culled && killer.alive) {
+        killer.model.root.visible = false;
+        this.camera.firstPerson(killer.x, killer.y + 1.62, killer.z, killer.yaw, killer.pitch, 0, dt);
+      } else this.camera.firstPerson(local.move.x + local.visual.x, ey + local.visual.y, local.move.z + local.visual.z, local.yaw, local.pitch, roll, dt);
       this.camera.setFov(this.settings.data.fov / (1 + (w.zoom - 1) * this.weapons.zoom));
     } else this.camera.orbitMenu(dt, this.arena.map.half);
     this.world.sky.position.copy(this.camera.camera.position);
@@ -380,7 +388,7 @@ export class Game {
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
         this.remotes, { uav, jammed, time: now / 1000 });
       if (!local.alive && !this.roundOver && this.respawnMs) {
-        this.hud.bannerSmall(`Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
+        this.hud.bannerSmall(`${now - this.deathAt > 900 && this.remotes.get(this.killerId) ? 'KILL CAM · ' : ''}Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
       }
     }
 

@@ -86,3 +86,53 @@ describe('bot behaviour', () => {
     expect(Math.hypot(bot.x - x0, bot.z - z0)).toBeGreaterThan(3);
   }, 15000);
 });
+
+import { castMap as cm } from '@shared/sim';
+describe('visibility culling and regeneration', () => {
+  it('enemies behind walls are not sent; teammates and in-sight enemies are; UAV reveals', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Looker', room: 'cull', map: 'warehouse', mode: { teamSize: 1, bots: false } }))!;
+    const B = (await connectBot(ctx.url, ctx.origin, { name: 'Hider', room: 'cull' }))!;
+    await sleep(300);
+    const r = room('cull');
+    const a = r.players.get(A.id)!, b = r.players.get(B.id)!;
+    for (const p of [a, b]) { p.protectUntil = 0; p.loadout = { ...p.loadout, perks: ['lightweight', 'fasthands', 'tough'] }; }
+    // find two points with NO line of sight: scan pairs of spawns
+    const pts = r.map.spawns;
+    let blocked: [typeof pts[number], typeof pts[number]] | null = null;
+    for (const s1 of pts) for (const s2 of pts) {
+      const dx = s2.x - s1.x, dz = s2.z - s1.z, d = Math.hypot(dx, dz);
+      if (!blocked && d > 15 && cm(r.map, s1.x, 1.6, s1.z, dx / d, 0, dz / d, d) < d - 1) blocked = [s1, s2];
+    }
+    expect(blocked).not.toBeNull();
+    Object.assign(a, { x: blocked![0].x, z: blocked![0].z }); Object.assign(b, { x: blocked![1].x, z: blocked![1].z });
+    await sleep(1200); // beyond the grace period
+    const idsIn = (bot: typeof A) => bot.players.map((e) => e[0]);
+    expect(idsIn(A)).not.toContain(B.id);
+    expect(idsIn(A)).toContain(A.id);
+    r.uavUntil[a.team] = Date.now() + 5000;
+    await sleep(300);
+    expect(idsIn(A)).toContain(B.id);
+    r.uavUntil[a.team] = 0;
+    // line of sight: put both in the open facing each other
+    const sp = r.map.spawns[0]!;
+    Object.assign(a, { x: sp.x, z: sp.z });
+    for (let ang = 0; ang < 6.28; ang += 0.2) {
+      const dx = Math.sin(ang), dz = Math.cos(ang);
+      if (cm(r.map, sp.x, 1.6, sp.z, dx, 0, dz, 10.5) >= 10.5) { Object.assign(b, { x: sp.x + dx * 10, z: sp.z + dz * 10 }); break; }
+    }
+    await sleep(300);
+    expect(idsIn(A)).toContain(B.id);
+  }, 20000);
+
+  it('health regenerates after a few seconds without damage', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Healer', room: 'regen', mode: { teamSize: 1, bots: true } }))!;
+    const p = room('regen').players.get(A.id)!;
+    p.protectUntil = 0; p.hp = 40; p.lastHurt = Date.now();
+    await sleep(2000);
+    expect(p.hp).toBe(40); // still in the delay
+    p.lastHurt = Date.now() - 6000;
+    await sleep(1500);
+    expect(p.hp).toBeGreaterThan(70);
+    expect(A.me!.hp).toBeGreaterThan(40);
+  }, 15000);
+});

@@ -15,7 +15,7 @@ export type BoardRow = [number, string, number, number, number, TeamId];
 
 export interface MeState {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; og: 0 | 1;
-  a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1;
+  hp: number; a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1;
   /** ms of UAV left for your team (0 when none or jammed). */
   uav: number;
   /** ms your minimap stays jammed by an enemy Counter-UAV. */

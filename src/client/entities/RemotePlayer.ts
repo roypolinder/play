@@ -51,6 +51,9 @@ export class RemotePlayer {
   readonly tag: NameTag;
   readonly buf: Sample[] = [];
   alive = true;
+  /** Not in the latest snapshot (the server hides enemies we can't see): don't draw. */
+  culled = false;
+  pitch = 0;
   hp = MAX_HP;
   weapon: WeaponId = 'raider';
   ghost = false;
@@ -75,6 +78,8 @@ export class RemotePlayer {
   }
 
   /** Repeat the last position while dead so interpolation stays smooth. */
+  resetBuffer(): void { this.buf.length = 0; }
+
   hold(t: number): void {
     const l = this.buf[this.buf.length - 1];
     if (l) this.buf.push({ ...l, t });
@@ -82,7 +87,7 @@ export class RemotePlayer {
 
   update(dt: number, renderT: number, onStep: (x: number, z: number, dist: number) => void, camX: number, camZ: number): void {
     const b = this.buf;
-    if (!b.length) { this.model.root.visible = false; return; }
+    if (!b.length || this.culled) { this.model.root.visible = false; return; }
     this.model.root.visible = true;
     while (b.length > 2 && (b[1] as Sample).t <= renderT) b.shift();
     const a = b[0] as Sample, c = (b[1] ?? a) as Sample;
@@ -100,7 +105,7 @@ export class RemotePlayer {
     }
     const sp = Math.hypot(x - this.x, z - this.z) / Math.max(dt, 1e-3);
     this.speed += (Math.min(sp, 9) - this.speed) * Math.min(1, dt * 12);
-    this.x = x; this.y = y; this.z = z; this.yaw = ry;
+    this.x = x; this.y = y; this.z = z; this.yaw = ry; this.pitch = rp;
 
     const m = this.model;
     m.root.position.set(x, y, z);

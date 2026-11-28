@@ -3,10 +3,37 @@ import { r2, r4 } from '@shared/math';
 import type { Room } from '../Room';
 import { recordHistory } from './lagcomp';
 import { tickWeapon } from './combat';
+import { PLAYER } from '@shared/constants';
+import { castMap } from '@shared/sim';
+import type { Player } from '../Player';
+
+const GRACE_MS = 500; // keep sending a player briefly after he leaves sight so the client's interpolation can finish
+
+/** Can `a` see any part of `b`? (map geometry only) */
+function lineOfSight(room: Room, a: Player, b: Player): boolean {
+  const ox = a.x, oy = a.y + PLAYER.eye, oz = a.z;
+  for (const h of [1.65, 1.0, 0.25]) {
+    const dx = b.x - ox, dy = b.y + h - oy, dz = b.z - oz;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.5 || castMap(room.map, ox, oy, oz, dx / d, dy / d, dz / d, d) >= d - 0.3) return true;
+  }
+  return false;
+}
+
+/** Server-side visibility: teammates always; enemies only when seen, recently seen, or revealed by a UAV (unless Ghost). */
+function canReceive(room: Room, viewer: Player, p: Player, now: number): boolean {
+  if (p === viewer || p.team === viewer.team) return true;
+  if (!viewer.alive && p.id === viewer.killedBy) return true; // kill cam
+  const uav = room.uavUntil[viewer.team] > now && room.jamUntil[viewer.team] <= now && !p.loadout.perks.includes('ghost');
+  if (uav) return true;
+  if (lineOfSight(room, viewer, p)) { viewer.seen.set(p.id, now); return true; }
+  return now - (viewer.seen.get(p.id) ?? -1e9) < GRACE_MS;
+}
 
 /** Record history + build and send one snapshot per player. */
 export function sendSnapshots(room: Room, now: number): void {
   const list: PlayerSnap[] = [];
+  const owners: Player[] = [];
   for (const p of room.players.values()) {
     tickWeapon(p, now);
     if (p.alive) recordHistory(p, now);
@@ -16,16 +43,18 @@ export function sendSnapshots(room: Room, now: number): void {
       p.alive ? Math.max(1, Math.ceil(p.hp)) : 0, p.weapon.id, p.og ? 1 : 0, now < p.protectUntil ? 1 : 0,
       p.team, p.loadout.perks.includes('ghost') ? 1 : 0, p.weapon.silent ? 1 : 0,
     ]);
+    owners.push(p);
   }
-  const shared = JSON.stringify(list);
   for (const p of room.players.values()) {
     if (p.isBot) continue;
+    const visible = list.filter((_, i) => canReceive(room, p, owners[i] as Player, now));
+    for (const id of p.seen.keys()) if (!room.players.has(id)) p.seen.delete(id);
     const me = JSON.stringify({
       x: r4(p.x), y: r4(p.y), z: r4(p.z), vx: r4(p.vx), vy: r4(p.vy), vz: r4(p.vz), og: p.og ? 1 : 0,
-      a: p.mag[p.slot], rs: p.res[p.slot], g: p.grenades, rl: p.reloading ? 1 : 0, sl: p.slot,
+      hp: p.alive ? Math.max(1, Math.ceil(p.hp)) : 0, a: p.mag[p.slot], rs: p.res[p.slot], g: p.grenades, rl: p.reloading ? 1 : 0, sl: p.slot,
       uav: room.jamUntil[p.team] > now ? 0 : Math.max(0, room.uavUntil[p.team] - now),
       jam: Math.max(0, room.jamUntil[p.team] - now), sk: p.streak, rd: p.ready, rtt: Math.round(p.rtt),
     });
-    p.sendLossy(`{"t":"s","n":${now},"ack":${p.lastSeq},"me":${me},"p":${shared}}`);
+    p.sendLossy(`{"t":"s","n":${now},"ack":${p.lastSeq},"me":${me},"p":${JSON.stringify(visible)}}`);
   }
 }

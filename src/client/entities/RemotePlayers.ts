@@ -17,8 +17,10 @@ export class RemotePlayers {
   [Symbol.iterator](): IterableIterator<RemotePlayer> { return this.byId.values(); }
 
   applySnapshot(list: PlayerSnap[], serverTime: number, myId: number): void {
+    const present = new Set<number>();
     for (const [id, x, y, z, yaw, pitch, hp, wid, , , team, ghost, sil] of list) {
       if (id === myId) continue;
+      present.add(id);
       let r = this.byId.get(id);
       if (!r) {
         r = new RemotePlayer(id, this.roster.nameOf(id), team as TeamId, this.shadows);
@@ -26,6 +28,7 @@ export class RemotePlayers {
         this.scene.add(r.model.root);
         this.byId.set(id, r);
       }
+      if (r.culled) { r.culled = false; r.resetBuffer(); }
       r.alive = hp > 0;
       r.hp = hp;
       r.ghost = ghost === 1;
@@ -35,6 +38,8 @@ export class RemotePlayers {
       if (!r.alive) r.hold(serverTime);
       else r.push({ t: serverTime, x, y, z, yaw, pitch });
     }
+    // the server only sends enemies we can see: anyone missing is hidden until they show up again
+    for (const [id, r] of this.byId) if (!present.has(id)) r.culled = true;
   }
 
   /** Drop players who left the match. */
@@ -49,7 +54,7 @@ export class RemotePlayers {
       r.name = this.roster.nameOf(r.id);
       r.update(dt, renderT, onStep, cam.x, cam.z);
       const friendly = r.team === this.roster.myTeam;
-      r.tag.sprite.visible = r.alive && (friendly ? true : this.isAimedAt(r, cam));
+      r.tag.sprite.visible = r.alive && !r.culled && (friendly ? true : this.isAimedAt(r, cam));
       if (r.tag.sprite.visible) r.tag.draw(r.name, r.hp);
     }
   }

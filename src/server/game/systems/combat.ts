@@ -103,6 +103,7 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
     q.hp -= d;
     const killed = q.hp <= 0;
     p.send({ t: 'hit', d: Math.round(d), h: head ? 1 : 0, k: killed ? 1 : 0 });
+    q.lastHurt = now;
     q.send({ t: 'dmg', a: p.id, hp: Math.max(0, Math.ceil(q.hp)), d: Math.round(d) });
     if (killed) killPlayer(room, p, q, head, w.id);
   }

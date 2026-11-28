@@ -8,13 +8,20 @@ export interface RoomSettings {
   bots: boolean;
   /** Team score that wins the round. */
   scoreLimit: number;
+  /** Bot difficulty. */
+  difficulty: Difficulty;
   /** Listed in the public game browser. */
   isPublic: boolean;
 }
 
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard'];
+/** Skill range (0 clumsy .. 1 sharp) for bots of each difficulty. */
+export const BOT_SKILL: Record<Difficulty, [number, number]> = { easy: [0.15, 0.3], normal: [0.4, 0.65], hard: [0.75, 0.95] };
+
 export const TEAM_SIZES = [1, 2, 3, 4] as const;
 export const SCORE_LIMITS = [10, 20, 30, 50] as const;
-export const OPEN_ROOM: RoomSettings = { teamSize: 0, bots: false, scoreLimit: 30, isPublic: true };
+export const OPEN_ROOM: RoomSettings = { teamSize: 0, bots: false, scoreLimit: 30, difficulty: 'normal', isPublic: true };
 
 export const BOT_NAMES = ['Viper', 'Ghost', 'Rook', 'Nova', 'Blaze', 'Echo', 'Falcon', 'Hex', 'Jinx', 'Kilo', 'Mako', 'Onyx', 'Raven', 'Sable', 'Talon', 'Zero'];
 
@@ -25,7 +32,8 @@ export function sanitizeSettings(v: unknown, maxPlayers: number, defaultScore: n
   const teamSize = (TEAM_SIZES as readonly number[]).includes(ts) && ts * 2 <= maxPlayers ? ts : 0;
   const sl = Number(o.scoreLimit);
   const scoreLimit = (SCORE_LIMITS as readonly number[]).includes(sl) ? sl : defaultScore;
-  return { teamSize, bots: teamSize > 0 && o.bots === true, scoreLimit, isPublic: o.isPublic !== false };
+  const difficulty = DIFFICULTIES.includes(o.difficulty as Difficulty) ? (o.difficulty as Difficulty) : 'normal';
+  return { teamSize, bots: teamSize > 0 && o.bots === true, scoreLimit, difficulty, isPublic: o.isPublic !== false };
 }
 
 export { MAP_IDS, isMapChoice };
@@ -37,6 +45,7 @@ export interface LobbyEntry {
   map: string;
   teamSize: number;
   bots: boolean;
+  difficulty?: Difficulty;
   scoreLimit: number;
   humans: number;
   capacity: number;
