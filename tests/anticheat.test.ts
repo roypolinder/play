@@ -70,7 +70,9 @@ describe('anti-cheat detectors', () => {
     const A = (await connectBot(ctx.url, ctx.origin, { name: 'Cheater', room: 'ac4', mode: { teamSize: 1, bots: true } }))!;
     await sleep(300);
     const p = ctx.server.game.rooms.rooms.get('ac4')!.players.get(A.id)!;
-    for (let i = 0; i < 6; i++) ctx.server.game.ac!.flag(p, 'test-' + i, 10, 'synthetic', Date.now());
+    // one timestamp for the whole burst: otherwise score decay between calls can leave it a hair under the kick threshold
+    const t1 = Date.now();
+    for (let i = 0; i < 6; i++) ctx.server.game.ac!.flag(p, 'test-' + i, 10, 'synthetic', t1);
     await sleep(300);
     expect(A.closed).toBe(true);
     expect(A.events.some((e) => e.t === 'err')).toBe(true);
@@ -78,7 +80,8 @@ describe('anti-cheat detectors', () => {
     const B = (await connectBot(ctx.url, ctx.origin, { name: 'Cheater2', room: 'ac4' }))!;
     await sleep(300);
     const p2 = ctx.server.game.rooms.rooms.get('ac4')!.players.get(B.id)!;
-    for (let i = 0; i < 6; i++) ctx.server.game.ac!.flag(p2, 'test-b' + i, 10, 'synthetic', Date.now());
+    const t2 = Date.now();
+    for (let i = 0; i < 6; i++) ctx.server.game.ac!.flag(p2, 'test-b' + i, 10, 'synthetic', t2);
     await sleep(300);
     const C = await connectBot(ctx.url, ctx.origin, { name: 'Again', room: 'ac4' });
     expect(C === null || C.events.some((e) => e.t === 'err' && e.m.includes('banned'))).toBe(true);
