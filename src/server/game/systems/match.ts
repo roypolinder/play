@@ -1,11 +1,12 @@
 /** Team assignment, spawning, kills/score, UAV streak, round lifecycle. */
 import type { BoardRow, ServerMsg } from '@shared/protocol';
 import { RESPAWN_MS, SPAWN_PROTECT_MS } from '@shared/constants';
-import { LETHALS, UAV } from '@shared/equipment';
+import { LETHALS } from '@shared/equipment';
 import { effectiveStats, maxHpFor, speedMult } from '@shared/loadout';
 import { r2, r4 } from '@shared/math';
 import type { TeamId } from '@shared/teams';
 import type { WeaponId } from '@shared/weapons';
+import { awardStreaks } from './streaks';
 import type { Player } from '../Player';
 import type { Room } from '../Room';
 
@@ -54,7 +55,7 @@ export function boardMsg(room: Room): Extract<ServerMsg, { t: 'board' }> {
 }
 
 /** `killer` is null for suicides (e.g. own grenade). */
-export function killPlayer(room: Room, killer: Player | null, victim: Player, head: boolean, weapon: WeaponId | 'frag'): void {
+export function killPlayer(room: Room, killer: Player | null, victim: Player, head: boolean, weapon: WeaponId | 'frag' | 'airstrike'): void {
   const now = Date.now();
   victim.alive = false;
   victim.hp = 0;
@@ -63,11 +64,10 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
   victim.respawnAt = now + RESPAWN_MS;
   if (killer && killer !== victim) {
     killer.kills++;
-    killer.streak++;
     room.score[killer.team]++;
-    if (killer.streak === UAV.streak) {
-      room.uavUntil[killer.team] = now + UAV.ms;
-      room.broadcast({ t: 'uav', team: killer.team, by: killer.id, ms: UAV.ms });
+    if (weapon !== 'airstrike') { // kills made with a streak don't chain into more streaks
+      killer.streak++;
+      awardStreaks(room, killer, now);
     }
   }
   room.broadcast({ t: 'kill', k: killer ? killer.id : 0, v: victim.id, w: weapon, h: head ? 1 : 0 });
@@ -89,7 +89,7 @@ export function tickMatch(room: Room, now: number, scoreLimit: number): void {
     room.resetRound();
     room.advanceMap();
     room.broadcast({ t: 'newround', map: room.map.id });
-    for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; spawnPlayer(room, p, now); }
+    for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; spawnPlayer(room, p, now); }
     room.broadcast(boardMsg(room));
     return;
   }

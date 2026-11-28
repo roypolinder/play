@@ -140,6 +140,20 @@ export class Sound {
     this.noise(out, { dur: 0.9, lp: 2200, lpEnd: 120, hp: 40 });
     this.tone(out, { f0: 90, f1: 22, dur: 0.7, vol: 1.6 });
   }
+  /** Jet flyover + incoming whistle for an airstrike. */
+  airstrike(ms: number): void {
+    if (!this.ctx) return;
+    const out = this.out(0.8);
+    const d = Math.max(0.6, ms / 1000);
+    this.noise(out, { dur: d, lp: 800, lpEnd: 3500, hp: 150, attack: d * 0.8 });
+    this.tone(out, { f0: 1800, f1: 400, dur: d, type: 'sawtooth', vol: 0.18 });
+  }
+  resupply(): void {
+    if (!this.ctx) return;
+    const out = this.out(0.4);
+    this.tone(out, { f0: 500, f1: 500, dur: 0.07, type: 'square', vol: 0.3 });
+    this.tone(out, { f0: 750, f1: 750, dur: 0.09, type: 'square', vol: 0.3, start: 0.09 });
+  }
   uav(): void {
     if (!this.ctx) return;
     const out = this.out(0.35);

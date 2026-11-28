@@ -3,10 +3,23 @@ import type { TeamId } from '@shared/teams';
 import { TEAMS } from '@shared/teams';
 
 export interface MinimapPlayer { x: number; z: number; yaw: number; team: TeamId; ghost: boolean; alive: boolean }
+export interface MinimapView {
+  /** Your team's UAV is up: every enemy is shown (arrows at the edge when out of range). */
+  uav: boolean;
+  /** An enemy Counter-UAV is jamming your radar. */
+  jammed: boolean;
+  /** Seconds, drives the sweep animation. */
+  time: number;
+}
 
 const S = 5; // pixels per metre
+const SWEEP_SECONDS = 3.2;
+const TAU = Math.PI * 2;
 
-/** Rotating radar. Teammates always show; enemies only while your team's UAV is up (unless they run Ghost). */
+/**
+ * Rotating radar (forward is up). Teammates show when in range. With a UAV, a radar sweep runs and every enemy is shown:
+ * in range as a blip, out of range as an arrow on the map edge pointing towards them. Ghost-perk enemies stay hidden.
+ */
 export class Minimap {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly mapCanvas = document.createElement('canvas');
@@ -28,27 +41,122 @@ export class Minimap {
     }
   }
 
-  draw(me: { x: number; z: number; yaw: number }, myTeam: TeamId, players: Iterable<MinimapPlayer>, uav: boolean): void {
-    const c = this.ctx, w = this.canvas.width, h = this.canvas.height, H = this.half;
+  draw(me: { x: number; z: number; yaw: number }, myTeam: TeamId, players: Iterable<MinimapPlayer>, view: MinimapView): void {
+    const c = this.ctx, w = this.canvas.width, h = this.canvas.height;
     c.clearRect(0, 0, w, h);
+    if (view.jammed) { this.drawJammed(view.time); return; }
+    const cx = w / 2, cy = h / 2;
+
+    // terrain, rotated so forward is up
     c.save();
-    c.translate(w / 2, h / 2);
+    c.translate(cx, cy);
     c.rotate(me.yaw);
-    c.translate(-(me.x + H) * S, -(me.z + H) * S);
+    c.translate(-(me.x + this.half) * S, -(me.z + this.half) * S);
     c.drawImage(this.mapCanvas, 0, 0);
+    c.restore();
+
+    const sweep = ((view.time % SWEEP_SECONDS) / SWEEP_SECONDS) * TAU;
+    if (view.uav) this.drawSweep(cx, cy, sweep);
+
+    const cos = Math.cos(me.yaw), sin = Math.sin(me.yaw);
+    const edge = cx - 12;
     for (const p of players) {
       if (!p.alive) continue;
       const friendly = p.team === myTeam;
-      if (!friendly && (!uav || p.ghost)) continue;
-      c.fillStyle = TEAMS[p.team].css;
-      c.beginPath(); c.arc((p.x + H) * S, (p.z + H) * S, 5, 0, 7); c.fill();
-      c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath();
-      c.moveTo((p.x + H) * S, (p.z + H) * S);
-      c.lineTo((p.x + H) * S - Math.sin(p.yaw) * 12, (p.z + H) * S - Math.cos(p.yaw) * 12);
-      c.stroke();
+      if (!friendly && (!view.uav || p.ghost)) continue;
+      // position relative to me, rotated into radar space
+      const rx = (p.x - me.x) * S, rz = (p.z - me.z) * S;
+      const x = rx * cos - rz * sin, y = rx * sin + rz * cos;
+      const inRange = Math.abs(x) < cx - 6 && Math.abs(y) < cy - 6;
+      if (friendly) { if (inRange) this.dot(cx + x, cy + y, TEAMS[p.team].css, p.yaw, me.yaw, 1); continue; }
+
+      // enemies: brighten when the sweep passes over them, then fade
+      const a = Math.atan2(y, x);
+      const since = (((sweep - a) % TAU) + TAU) % TAU;
+      const pulse = 1 - since / TAU;
+      if (inRange) {
+        this.dot(cx + x, cy + y, TEAMS[p.team].css, p.yaw, me.yaw, 0.5 + 0.5 * pulse);
+        if (since < 0.7) this.ring(cx + x, cy + y, 6 + since * 18, 1 - since / 0.7);
+      } else {
+        const k = edge / Math.max(Math.abs(x), Math.abs(y));
+        const dist = Math.hypot(rx, rz) / S;
+        this.arrow(cx + x * k, cy + y * k, a, Math.max(0.5, Math.min(1, 1.15 - dist / 120)) * (0.7 + 0.3 * pulse), since < 0.5);
+      }
     }
-    c.restore();
+
+    // you
     c.fillStyle = '#ffffff';
-    c.beginPath(); c.moveTo(w / 2, h / 2 - 9); c.lineTo(w / 2 - 6, h / 2 + 7); c.lineTo(w / 2 + 6, h / 2 + 7); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(cx, cy - 9); c.lineTo(cx - 6, cy + 7); c.lineTo(cx + 6, cy + 7); c.closePath(); c.fill();
+  }
+
+  private dot(x: number, y: number, color: string, yaw: number, myYaw: number, alpha: number): void {
+    const c = this.ctx;
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill();
+    // facing direction, rotated into radar space
+    const wx = -Math.sin(yaw), wz = -Math.cos(yaw);
+    const cos = Math.cos(myYaw), sin = Math.sin(myYaw);
+    c.strokeStyle = '#fff'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + (wx * cos - wz * sin) * 12, y + (wx * sin + wz * cos) * 12); c.stroke();
+    c.globalAlpha = 1;
+  }
+
+  private ring(x: number, y: number, r: number, alpha: number): void {
+    const c = this.ctx;
+    c.globalAlpha = Math.max(0, alpha) * 0.8;
+    c.strokeStyle = '#ff5a4a'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+    c.globalAlpha = 1;
+  }
+
+  /** Triangle on the map edge pointing outwards (angle `a`) towards an out-of-range enemy. */
+  private arrow(x: number, y: number, a: number, alpha: number, flash: boolean): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.rotate(a);
+    c.scale(1.5, 1.5);
+    c.globalAlpha = alpha;
+    c.fillStyle = flash ? '#ffffff' : '#ff4a3a';
+    c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(12, 0); c.lineTo(-7, -9); c.lineTo(-3, 0); c.lineTo(-7, 9); c.closePath();
+    c.stroke(); c.fill();
+    c.restore();
+  }
+
+  /** Rotating radar sweep with a fading trail. */
+  private drawSweep(cx: number, cy: number, angle: number): void {
+    const c = this.ctx;
+    const r = cx * 1.5;
+    c.save();
+    c.beginPath(); c.rect(0, 0, cx * 2, cy * 2); c.clip();
+    const conic = (c as CanvasRenderingContext2D & { createConicGradient?: (a: number, x: number, y: number) => CanvasGradient }).createConicGradient;
+    if (conic) {
+      const g = conic.call(c, angle - 1.1, cx, cy);
+      g.addColorStop(0, 'rgba(80,255,140,0)');
+      g.addColorStop(1 / TAU * 1.1, 'rgba(80,255,140,.32)');
+      g.addColorStop(1 / TAU * 1.1 + 0.0001, 'rgba(80,255,140,0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, cx * 2, cy * 2);
+    }
+    c.strokeStyle = 'rgba(120,255,170,.85)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r); c.stroke();
+    c.strokeStyle = 'rgba(120,255,170,.25)'; c.lineWidth = 1;
+    for (const rr of [cx * 0.33, cx * 0.66, cx * 0.99]) { c.beginPath(); c.arc(cx, cy, rr, 0, TAU); c.stroke(); }
+    c.restore();
+  }
+
+  private drawJammed(time: number): void {
+    const c = this.ctx, w = this.canvas.width, h = this.canvas.height;
+    c.fillStyle = '#0a0d12'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = `rgba(255,255,255,${Math.random() * 0.45})`;
+      c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 14, 1 + Math.random() * 2);
+    }
+    const y = ((time * 90) % (h + 40)) - 20;
+    c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(0, y, w, 14);
+    c.fillStyle = '#ff6a4a'; c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'center';
+    c.fillText('JAMMED', w / 2, h / 2 + 10);
   }
 }

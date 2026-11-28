@@ -11,6 +11,7 @@ import { RoomManager } from './RoomManager';
 import { applyCommands } from './systems/movement';
 import { shoot, startReload, switchSlot } from './systems/combat';
 import { simulateGrenades, throwGrenade } from './systems/grenades';
+import { useStreak } from './systems/streaks';
 import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
 import { sendSnapshots } from './systems/snapshot';
 
@@ -49,6 +50,7 @@ export class GameServer {
         if (p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
       }
       tickMatch(room, now, this.cfg.scoreLimit);
+      room.runScheduled(now);
       simulateGrenades(room, now);
       sendSnapshots(room, now);
     }
@@ -65,6 +67,7 @@ export class GameServer {
       case 'c': applyCommands(p, msg.c, now); break;
       case 'f': p.lastActive = now; shoot(p.room, p, msg, now); break;
       case 'g': p.lastActive = now; throwGrenade(p.room, p, msg.yaw, msg.pitch, now); break;
+      case 'use': p.lastActive = now; useStreak(p.room, p, msg.yaw, msg.pitch, now); break;
       case 'r': p.lastActive = now; if (p.alive) startReload(p, now); break;
       case 'w': p.lastActive = now; switchSlot(p, msg.i, now); break;
       case 'loadout': p.pending = sanitizeLoadout(msg.l); break; // applies on next spawn

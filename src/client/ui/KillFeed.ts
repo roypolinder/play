@@ -12,7 +12,7 @@ export class KillFeed {
       const row = el('div');
       const killer = m.k ? roster.nameOf(m.k) : '';
       const victim = roster.nameOf(m.v);
-      const weapon = m.w === 'frag' ? 'Frag' : WEAPONS[m.w].name;
+      const weapon = m.w === 'frag' ? 'Frag' : m.w === 'airstrike' ? 'Airstrike' : WEAPONS[m.w].name;
       row.style.borderRightColor = TEAMS[roster.teamOf(m.k || m.v)].css;
       if (m.k === roster.myId || m.v === roster.myId) row.className = 'me';
       row.appendChild(document.createTextNode(killer ? `${killer} ` : ''));

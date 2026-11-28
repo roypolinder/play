@@ -3,6 +3,7 @@ import type { MoveState } from '@shared/sim';
 import { MAX_HP } from '@shared/constants';
 import type { Loadout } from '@shared/loadout';
 import type { TeamId } from '@shared/teams';
+import type { StreakId } from '@shared/streaks';
 import type { WeaponDef } from '@shared/weapons';
 import type { Session } from '../net/session';
 import type { Room } from './Room';
@@ -17,6 +18,8 @@ export class Player implements MoveState {
   // life
   hp = MAX_HP; maxHp = MAX_HP; alive = false;
   kills = 0; deaths = 0; streak = 0;
+  /** Manual streaks earned and not yet used. */
+  ready: StreakId[] = [];
   respawnAt = 0; protectUntil = 0;
 
   // equipment

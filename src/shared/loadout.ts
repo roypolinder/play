@@ -2,6 +2,7 @@ import { ATTACHMENTS, isAttachmentId, type AttachmentId } from './attachments';
 import { MAX_HP } from './constants';
 import { isLethalId, type LethalId } from './equipment';
 import { PERK_TIERS, type PerkId } from './perks';
+import { MAX_STREAKS, isStreakId, type StreakId } from './streaks';
 import { WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from './weapons';
 
 export interface Loadout {
@@ -11,17 +12,19 @@ export interface Loadout {
   secondary: WeaponId;
   lethal: LethalId;
   perks: [PerkId, PerkId, PerkId];
+  /** Up to 3 distinct killstreak rewards. */
+  streaks: StreakId[];
 }
 
 export const DEFAULT_CLASSES: Loadout[] = [
-  { name: 'Assault',   primary: 'raider',  att: ['reddot', 'foregrip'],   secondary: 'p45',    lethal: 'frag', perks: ['lightweight', 'fasthands', 'ghost'] },
-  { name: 'Rusher', primary: 'hornet',  att: ['extmag', 'suppressor'], secondary: 'magnum', lethal: 'frag', perks: ['lightweight', 'steady', 'tough'] },
-  { name: 'Marksman',  primary: 'longbow', att: [],                       secondary: 'p45',    lethal: 'frag', perks: ['flak', 'fasthands', 'ghost'] },
-  { name: 'Heavy',     primary: 'bulldog', att: ['foregrip', 'extmag'],   secondary: 'p45',    lethal: 'frag', perks: ['flak', 'steady', 'tough'] },
-  { name: 'Breacher',  primary: 'hammer',  att: [],                       secondary: 'magnum', lethal: 'frag', perks: ['lightweight', 'fasthands', 'tough'] },
+  { name: 'Assault',   primary: 'raider',  att: ['reddot', 'foregrip'],   secondary: 'p45',    lethal: 'frag', perks: ['lightweight', 'fasthands', 'ghost'], streaks: ['uav', 'counteruav', 'airstrike'] },
+  { name: 'Rusher', primary: 'hornet',  att: ['extmag', 'suppressor'], secondary: 'magnum', lethal: 'frag', perks: ['lightweight', 'steady', 'tough'], streaks: ['uav', 'resupply', 'airstrike'] },
+  { name: 'Marksman',  primary: 'longbow', att: [],                       secondary: 'p45',    lethal: 'frag', perks: ['flak', 'fasthands', 'ghost'], streaks: ['uav', 'counteruav', 'airstrike'] },
+  { name: 'Heavy',     primary: 'bulldog', att: ['foregrip', 'extmag'],   secondary: 'p45',    lethal: 'frag', perks: ['flak', 'steady', 'tough'], streaks: ['resupply', 'counteruav', 'airstrike'] },
+  { name: 'Breacher',  primary: 'hammer',  att: [],                       secondary: 'magnum', lethal: 'frag', perks: ['lightweight', 'fasthands', 'tough'], streaks: ['uav', 'resupply', 'counteruav'] },
 ];
 
-export const cloneLoadout = (l: Loadout): Loadout => ({ ...l, att: [...l.att], perks: [...l.perks] as Loadout['perks'] });
+export const cloneLoadout = (l: Loadout): Loadout => ({ ...l, att: [...l.att], perks: [...l.perks] as Loadout['perks'], streaks: [...l.streaks] });
 
 /** Effective weapon stats after attachments and perks. */
 export function effectiveStats(id: WeaponId, atts: readonly AttachmentId[], perks: readonly PerkId[]): WeaponDef {
@@ -54,5 +57,9 @@ export function sanitizeLoadout(input: unknown): Loadout {
   const lethal = isLethalId(l.lethal) ? l.lethal : 'frag';
   const raw = Array.isArray(l.perks) ? l.perks : [];
   const perks = PERK_TIERS.map((tier, i) => (tier.find((p) => p.id === raw[i]) ?? tier[0]).id) as Loadout['perks'];
-  return { name, primary, att, secondary, lethal, perks };
+  const streaks: StreakId[] = [];
+  if (Array.isArray(l.streaks)) for (const s of l.streaks) if (streaks.length < MAX_STREAKS && isStreakId(s) && !streaks.includes(s)) streaks.push(s);
+  // a class saved before streaks existed has none: fall back to the default set
+  if (!Array.isArray(l.streaks)) streaks.push(...d.streaks);
+  return { name, primary, att, secondary, lethal, perks, streaks };
 }

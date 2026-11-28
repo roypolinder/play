@@ -6,6 +6,7 @@ export interface InputEvents {
   slot: 0 | 1;
   cycle: 1 | -1;
   grenade: undefined;
+  streak: undefined;
   chat: undefined;
   scoreboard: boolean;
 }
@@ -75,6 +76,7 @@ export class Input {
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyR') this.events.emit('reload', undefined);
     if (e.code === 'KeyG') this.events.emit('grenade', undefined);
+    if (e.code === 'KeyX') this.events.emit('streak', undefined);
     if (e.code === 'Digit1') this.events.emit('slot', 0);
     if (e.code === 'Digit2') this.events.emit('slot', 1);
   }

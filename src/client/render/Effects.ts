@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 interface Tracer { mesh: THREE.Mesh; from: THREE.Vector3; dir: THREE.Vector3; len: number; t: number }
+interface Marker { mesh: THREE.Mesh; life: number; age: number }
 interface Spark { mesh: THREE.Mesh; v: THREE.Vector3; life: number; age: number }
 
 /** Short-lived visual effects. Shared geometry/materials and one persistent light => no shader recompiles while shooting. */
@@ -8,6 +9,9 @@ export class Effects {
   private readonly group = new THREE.Group();
   private tracers: Tracer[] = [];
   private sparks: Spark[] = [];
+  private markers: Marker[] = [];
+  private readonly ringGeo = new THREE.RingGeometry(1.6, 2.0, 40).rotateX(-Math.PI / 2);
+  private readonly beamGeo = new THREE.CylinderGeometry(0.12, 0.12, 60, 8, 1, true);
   private readonly tracerGeo = new THREE.BoxGeometry(0.025, 0.025, 1);
   private readonly sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
   private readonly mats = new Map<number, THREE.MeshBasicMaterial>();
@@ -53,6 +57,17 @@ export class Effects {
     this.lightLife = life;
   }
 
+  /** Pulsing ring + light beam on the ground, e.g. airstrike target. */
+  marker(x: number, z: number, seconds: number, color = 0xff3a2a): void {
+    const mesh = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, fog: false, depthWrite: false }));
+    mesh.position.set(x, 0.08, z);
+    const beam = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, fog: false, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.set(0, 30, 0);
+    mesh.add(beam);
+    this.group.add(mesh);
+    this.markers.push({ mesh, life: seconds, age: 0 });
+  }
+
   explosion(pos: THREE.Vector3): void {
     this.burst(pos, 0xff9a30, 40, 9);
     this.burst(pos, 0x555555, 16, 5);
@@ -79,6 +94,19 @@ export class Effects {
       s.v.y -= 12 * dt;
       s.mesh.position.addScaledVector(s.v, dt);
       s.mesh.scale.setScalar(1 - s.age / s.life);
+    }
+    for (let i = this.markers.length - 1; i >= 0; i--) {
+      const m = this.markers[i] as Marker;
+      m.age += dt;
+      if (m.age >= m.life) {
+        this.group.remove(m.mesh);
+        m.mesh.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose(); });
+        this.markers.splice(i, 1);
+        continue;
+      }
+      const k = m.age / m.life;
+      m.mesh.scale.setScalar(1 + Math.sin(m.age * 14) * 0.12 + (1 - k) * 0.8);
+      (m.mesh.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.5 * Math.abs(Math.sin(m.age * 10));
     }
     if (this.lightLife > 0) { this.lightLife -= dt; if (this.lightLife <= 0) this.light.intensity = 0; }
   }

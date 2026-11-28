@@ -13,6 +13,9 @@ export class Room {
   nextRoundAt = 0;
   score: [number, number] = [0, 0];
   uavUntil: [number, number] = [0, 0];
+  /** Per team: until when its minimap is jammed by an enemy Counter-UAV. */
+  jamUntil: [number, number] = [0, 0];
+  private scheduled: { at: number; run: () => void }[] = [];
   grenades: ServerGrenade[] = [];
   nextGrenadeId = 1;
   lastSim = Date.now();
@@ -41,9 +44,22 @@ export class Room {
     for (const p of this.players.values()) if (p !== except) p.send(raw);
   }
 
+  /** Run `fn` at (server) time `at`. Cleared when the round resets. */
+  schedule(at: number, fn: () => void): void { this.scheduled.push({ at, run: fn }); }
+
+  runScheduled(now: number): void {
+    if (!this.scheduled.length) return;
+    const due = this.scheduled.filter((s) => s.at <= now);
+    if (!due.length) return;
+    this.scheduled = this.scheduled.filter((s) => s.at > now);
+    for (const s of due) s.run();
+  }
+
   resetRound(): void {
     this.score = [0, 0];
     this.uavUntil = [0, 0];
+    this.jamUntil = [0, 0];
     this.grenades = [];
+    this.scheduled = [];
   }
 }

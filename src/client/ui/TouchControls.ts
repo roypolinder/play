@@ -117,6 +117,7 @@ export class TouchControls {
     this.button('jump', 'JUMP', () => { i.touchJump = true; }, () => { i.touchJump = false; });
     this.button('reload', 'R', () => i.events.emit('reload', undefined));
     this.button('gren', 'G', () => i.events.emit('grenade', undefined));
+    this.button('strike', '★', () => i.events.emit('streak', undefined));
     this.button('swap', '⇄', () => i.events.emit('cycle', 1));
     this.button('menu', '☰', () => actions.menu());
     this.button('chat', 'CHAT', () => actions.chat());

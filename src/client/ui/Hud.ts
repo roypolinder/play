@@ -1,4 +1,5 @@
 import { PERK_TIERS } from '@shared/perks';
+import { STREAKS } from '@shared/streaks';
 import { TEAMS } from '@shared/teams';
 import type { LocalPlayer } from '../entities/LocalPlayer';
 import type { Roster } from '../core/Roster';
@@ -11,6 +12,7 @@ export class Hud {
   private readonly weaponsEl = $('weapons');
   private readonly cache = new Map<string, string>();
   private perkKey = '';
+  private streakKey = '';
 
   constructor() {
     $('ts0').style.borderBottomColor = TEAMS[0].css;
@@ -54,6 +56,23 @@ export class Hud {
         wrap.appendChild(span);
       });
       this.set('perkline', local.loadout.perks.map((p, i) => PERK_TIERS[i]?.find((x) => x.id === p)?.name ?? '').join('  ·  ').toUpperCase());
+    }
+  }
+
+  /** Streak tray: the 3 selected streaks with their kill requirement; green when reached, orange when a manual one is ready. */
+  updateStreaks(local: LocalPlayer): void {
+    const key = `${local.loadout.streaks.join()}|${local.streakKills}|${local.ready.join()}`;
+    if (key === this.streakKey) return;
+    this.streakKey = key;
+    const box = $('streaks');
+    box.innerHTML = '';
+    for (const id of local.loadout.streaks) {
+      const def = STREAKS[id];
+      const held = local.ready.includes(id);
+      const span = document.createElement('span');
+      span.className = held ? 'ready' : local.streakKills >= def.kills ? 'done' : '';
+      span.textContent = held ? `${def.name} [X]` : `${def.name} ${def.kills}`;
+      box.appendChild(span);
     }
   }
 
@@ -114,5 +133,10 @@ export class Hud {
     show(n, text !== '');
   }
 
-  setUav(on: boolean): void { show($('uavtag'), on); }
+  setUav(uav: boolean, jammed: boolean): void {
+    const t = $('uavtag');
+    show(t, uav || jammed);
+    t.textContent = jammed ? 'RADAR JAMMED' : 'UAV ONLINE';
+    t.classList.toggle('jam', jammed);
+  }
 }

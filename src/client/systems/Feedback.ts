@@ -1,5 +1,6 @@
 /** Turns one-off network events into presentation: sounds, effects, HUD flashes, camera shake. */
 import * as THREE from 'three';
+import { STREAKS } from '@shared/streaks';
 import { TEAMS } from '@shared/teams';
 import type { Roster } from '../core/Roster';
 import type { Sound } from '../audio/Sound';
@@ -65,6 +66,24 @@ export function registerFeedback(d: FeedbackDeps): void {
     const s = spatial(m.x, m.z, listener());
     sound.boom(Math.min(1.5, 2.2 * s.gain + 0.2), s.pan);
     if (s.dist < 25) camera.addShake(1 - s.dist / 25);
+  });
+
+  net.on('cuav', (m) => {
+    const jammed = m.team === roster.myTeam;
+    hud.notice(jammed ? 'COUNTER-UAV: YOUR RADAR IS JAMMED' : 'COUNTER-UAV ONLINE', 3500);
+    if (jammed) sound.hurt();
+  });
+
+  net.on('streak', (m) => {
+    hud.notice(m.ready ? `${STREAKS[m.id].name.toUpperCase()} READY: PRESS X` : `${STREAKS[m.id].name.toUpperCase()}`, 3000);
+    if (m.id === 'resupply') sound.resupply(); else sound.uav();
+  });
+
+  net.on('strike', (m) => {
+    const mine = m.team === roster.myTeam;
+    fx.marker(m.x, m.z, m.ms / 1000, mine ? 0x4aa8ff : 0xff3a2a);
+    hud.notice(mine ? 'AIRSTRIKE INBOUND' : 'ENEMY AIRSTRIKE: TAKE COVER!', 3000);
+    sound.airstrike(m.ms);
   });
 
   net.on('uav', (m) => {

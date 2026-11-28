@@ -1,6 +1,7 @@
 import type { CmdTuple, MeState, ServerMsgOf } from '@shared/protocol';
 import { MAX_HP } from '@shared/constants';
 import { LETHALS } from '@shared/equipment';
+import type { StreakId } from '@shared/streaks';
 import { clamp } from '@shared/math';
 import { effectiveStats, sanitizeLoadout, speedMult, DEFAULT_CLASSES, type Loadout } from '@shared/loadout';
 import { newMoveState, stepMove, type MoveCmd } from '@shared/sim';
@@ -23,6 +24,9 @@ export class LocalPlayer {
   mag: [number, number] = [0, 0];
   res: [number, number] = [0, 0];
   grenades = 0;
+  /** Kills without dying, and the manual streaks you are holding (both come from the server). */
+  streakKills = 0;
+  ready: StreakId[] = [];
   /** Pitch recoil that automatically recovers. */
   kickDebt = 0;
 

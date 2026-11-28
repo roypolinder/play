@@ -2,6 +2,7 @@ import { ATTACHMENTS, type AttachmentId } from '@shared/attachments';
 import { LETHALS, type LethalId } from '@shared/equipment';
 import { cloneLoadout, DEFAULT_CLASSES, effectiveStats, sanitizeLoadout, type Loadout } from '@shared/loadout';
 import { PERK_TIERS } from '@shared/perks';
+import { MAX_STREAKS, STREAKS, STREAK_IDS, type StreakId } from '@shared/streaks';
 import { WEAPONS, WEAPON_IDS, type WeaponId } from '@shared/weapons';
 import { el } from './dom';
 
@@ -50,6 +51,7 @@ export class ClassEditor {
       `${l.name} — ${WEAPONS[l.primary].name}${atts}`,
       `${WEAPONS[l.secondary].name} · ${LETHALS[l.lethal].name}`,
       l.perks.map((p, i) => PERK_TIERS[i]?.find((x) => x.id === p)?.name).join(' · '),
+      `Streaks: ${[...l.streaks].sort((a, b) => STREAKS[a].kills - STREAKS[b].kills).map((s) => `${STREAKS[s].name} (${STREAKS[s].kills})`).join(', ') || 'none'}`,
     ];
     for (const t of lines) { target.append(document.createTextNode(t), document.createElement('br')); }
   }
@@ -152,7 +154,16 @@ export class ClassEditor {
         c3.appendChild(this.opt(p.name, p.desc, l.perks[ti] === p.id, false, () => { l.perks[ti] = p.id; this.commit(); }));
       }
     });
-    c3.appendChild(el('p', 'hint', 'Class changes apply the next time you spawn.'));
+    c3.appendChild(el('h3', '', `SCORESTREAKS (${l.streaks.length}/${MAX_STREAKS})`));
+    for (const id of [...STREAK_IDS].sort((a, b) => STREAKS[a].kills - STREAKS[b].kills)) {
+      const s = STREAKS[id];
+      const on = l.streaks.includes(id);
+      c3.appendChild(this.opt(`${s.name}`, s.desc, on, !on && l.streaks.length >= MAX_STREAKS, () => {
+        l.streaks = on ? l.streaks.filter((x) => x !== id) : [...l.streaks, id as StreakId];
+        this.commit();
+      }, `${s.kills} kills`));
+    }
+    c3.appendChild(el('p', 'hint', 'Streaks are earned by kills without dying. Class changes apply the next time you spawn.'));
     grid.appendChild(c3);
 
     root.appendChild(grid);

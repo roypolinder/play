@@ -67,6 +67,7 @@ export class Game {
   private readonly loop = new Loop(DT, { fixed: () => this.fixed(), frame: (dt) => this.frame(dt) });
 
   private uavUntil = 0;
+  private jamUntil = 0;
   private stepSoundTimer = 0;
   private roundOver = false;
   private deathAt = 0;
@@ -121,6 +122,9 @@ export class Game {
     this.input.events.on('slot', (i) => this.weapons.switchSlot(i));
     this.input.events.on('cycle', (d) => this.weapons.cycle(d));
     this.input.events.on('grenade', () => this.weapons.throwGrenade());
+    this.input.events.on('streak', () => {
+      if (this.local.alive && this.local.ready.includes('airstrike')) this.net.send({ t: 'use', yaw: this.local.yaw, pitch: this.local.pitch });
+    });
     this.input.events.on('scoreboard', (down) => this.scoreboard.show(down));
 
     this.classes.onChange((l) => {
@@ -168,6 +172,9 @@ export class Game {
     this.local.alive = false;
     this.roundOver = false;
     this.uavUntil = 0;
+    this.jamUntil = 0;
+    this.local.ready = [];
+    this.local.streakKills = 0;
     this.scoreboard.pin(false);
     this.hud.banner('');
     this.hud.visible(false);
@@ -200,6 +207,9 @@ export class Game {
       this.local.reconcile(m.me, m.ack);
       this.weapons.onServerState(m.me);
       this.uavUntil = now + m.me.uav;
+      this.jamUntil = now + m.me.jam;
+      this.local.streakKills = m.me.sk;
+      this.local.ready = m.me.rd;
       this.ping = m.me.rtt;
       this.lastSnapAt = now;
     });
@@ -338,10 +348,11 @@ export class Game {
       this.hud.setAim(z < 0.5 ? 'hip' : scoped ? 'scope' : local.slot === 0 && local.loadout.att.includes('reddot') ? 'dot' : 'iron');
       const gap = now - this.lastSnapAt;
       this.hud.netWarning(gap > 600 ? 'CONNECTION LOST…' : gap > 250 || this.clock.jitter > 70 ? `UNSTABLE CONNECTION (${Math.round(this.clock.jitter)} ms jitter)` : '');
-      const uav = now < this.uavUntil;
-      this.hud.setUav(uav);
+      const uav = now < this.uavUntil, jammed = now < this.jamUntil;
+      this.hud.setUav(uav, jammed);
+      this.hud.updateStreaks(local);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
-        this.remotes, uav);
+        this.remotes, { uav, jammed, time: now / 1000 });
       if (!local.alive && !this.roundOver && this.respawnMs) {
         this.hud.bannerSmall(`Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
       }

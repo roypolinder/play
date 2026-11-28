@@ -2,6 +2,7 @@ import { GRENADE } from '@shared/equipment';
 import { PLAYER } from '@shared/constants';
 import { castMap, lookDir, stepGrenade } from '@shared/sim';
 import { clamp, r2 } from '@shared/math';
+import type { TeamId } from '@shared/teams';
 import type { Player } from '../Player';
 import type { Room, ServerGrenade } from '../Room';
 import { killPlayer } from './match';
@@ -20,26 +21,29 @@ export function throwGrenade(room: Room, p: Player, yaw: number, pitch: number, 
   room.broadcast({ t: 'gren', id: g.id, by: p.id, o: [r2(g.x), r2(g.y), r2(g.z)], v: [r2(g.vx), r2(g.vy), r2(g.vz)] });
 }
 
-function explode(room: Room, g: ServerGrenade, now: number): void {
-  room.broadcast({ t: 'boom', id: g.id, x: r2(g.x), y: r2(g.y), z: r2(g.z) });
-  const owner = room.players.get(g.owner) ?? null;
+export interface Blast { x: number; y: number; z: number; owner: number; team: TeamId; weapon: 'frag' | 'airstrike'; id: number }
+
+/** Explosion damage in a radius: line-of-sight checked, flak-aware, no friendly fire (self damage allowed). */
+export function detonate(room: Room, b: Blast, now: number): void {
+  room.broadcast({ t: 'boom', id: b.id, x: r2(b.x), y: r2(b.y), z: r2(b.z) });
+  const owner = room.players.get(b.owner) ?? null;
   for (const q of [...room.players.values()]) {
     if (!q.alive || now < q.protectUntil) continue;
-    if (q.team === g.team && q.id !== g.owner) continue; // no friendly fire (self damage allowed)
+    if (q.team === b.team && q.id !== b.owner) continue;
     const cx = q.x, cy = q.y + 1, cz = q.z;
-    const dist = Math.hypot(cx - g.x, cy - g.y, cz - g.z);
+    const dist = Math.hypot(cx - b.x, cy - b.y, cz - b.z);
     if (dist > GRENADE.radius) continue;
     if (dist > 0.6) {
-      const dx = (cx - g.x) / dist, dy = (cy - g.y) / dist, dz = (cz - g.z) / dist;
-      if (castMap(room.map, g.x, g.y, g.z, dx, dy, dz, dist) < dist - 0.6) continue; // blocked by cover
+      const dx = (cx - b.x) / dist, dy = (cy - b.y) / dist, dz = (cz - b.z) / dist;
+      if (castMap(room.map, b.x, b.y, b.z, dx, dy, dz, dist) < dist - 0.6) continue; // blocked by cover
     }
     let d = GRENADE.maxDmg * (1 - dist / GRENADE.radius);
     if (q.loadout.perks.includes('flak')) d *= 0.4;
     d = Math.max(1, Math.round(d));
     q.hp -= d;
-    q.send({ t: 'dmg', a: g.owner, hp: Math.max(0, Math.ceil(q.hp)), d });
+    q.send({ t: 'dmg', a: b.owner, hp: Math.max(0, Math.ceil(q.hp)), d });
     if (owner && q.id !== owner.id) owner.send({ t: 'hit', d, h: 0, k: q.hp <= 0 ? 1 : 0 });
-    if (q.hp <= 0) killPlayer(room, q.id === g.owner ? null : owner, q, false, 'frag');
+    if (q.hp <= 0) killPlayer(room, q.id === b.owner ? null : owner, q, false, b.weapon);
   }
 }
 
@@ -54,7 +58,10 @@ export function simulateGrenades(room: Room, now: number): void {
     dt -= h;
   }
   room.grenades = room.grenades.filter((g) => {
-    if (now - g.born >= GRENADE.fuse) { explode(room, g, now); return false; }
+    if (now - g.born >= GRENADE.fuse) {
+      if (room.state === 'play') detonate(room, { x: g.x, y: g.y, z: g.z, owner: g.owner, team: g.team, weapon: 'frag', id: g.id }, now);
+      return false;
+    }
     return true;
   });
 }

@@ -1,6 +1,7 @@
 /** Wire protocol. Both sides import these types, so the compiler keeps client and server in sync. */
 import type { Loadout } from './loadout';
 import type { MapId } from './maps';
+import type { StreakId } from './streaks';
 import type { TeamId } from './teams';
 import type { WeaponId } from './weapons';
 
@@ -14,7 +15,16 @@ export type BoardRow = [number, string, number, number, number, TeamId];
 
 export interface MeState {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; og: 0 | 1;
-  a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1; uav: number; sk: number; rtt: number;
+  a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1;
+  /** ms of UAV left for your team (0 when none or jammed). */
+  uav: number;
+  /** ms your minimap stays jammed by an enemy Counter-UAV. */
+  jam: number;
+  /** Current kills-without-dying. */
+  sk: number;
+  /** Manual streaks you hold, ready to use. */
+  rd: StreakId[];
+  rtt: number;
 }
 
 // ---- client -> server
@@ -25,6 +35,7 @@ export type ClientMsg =
   | { t: 'r' }
   | { t: 'w'; i: 0 | 1 }
   | { t: 'g'; yaw: number; pitch: number }
+  | { t: 'use'; yaw: number; pitch: number }
   | { t: 'loadout'; l: unknown }
   | { t: 'pong'; n: number }
   | { t: 'chat'; m: string };
@@ -38,11 +49,17 @@ export type ServerMsg =
   | { t: 'shot'; id: number; w: WeaponId; sil: 0 | 1; o: Vec3; e: Vec3[] }
   | { t: 'hit'; d: number; h: 0 | 1; k: 0 | 1 }
   | { t: 'dmg'; a: number; hp: number; d: number }
-  | { t: 'kill'; k: number; v: number; w: WeaponId | 'frag'; h: 0 | 1 }
+  | { t: 'kill'; k: number; v: number; w: WeaponId | 'frag' | 'airstrike'; h: 0 | 1 }
   | { t: 'dead'; by: number; ms: number }
   | { t: 'gren'; id: number; by: number; o: Vec3; v: Vec3 }
   | { t: 'boom'; id: number; x: number; y: number; z: number }
   | { t: 'uav'; team: TeamId; by: number; ms: number }
+  /** `team` is the team being jammed. */
+  | { t: 'cuav'; team: TeamId; by: number; ms: number }
+  /** You earned a streak. `ready`: it is manual and waiting for you to use it. */
+  | { t: 'streak'; id: StreakId; ready: boolean }
+  /** An airstrike is inbound: target point and the direction of the bombing run. */
+  | { t: 'strike'; by: number; team: TeamId; x: number; z: number; dx: number; dz: number; ms: number }
   | { t: 'over'; team: TeamId; ms: number }
   | { t: 'newround'; map: MapId }
   | { t: 'ping'; n: number }

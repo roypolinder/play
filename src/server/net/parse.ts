@@ -35,6 +35,9 @@ export function parseClientMessage(raw: string): ClientMsg | null {
     case 'g':
       if (!isNum(o.yaw) || !isNum(o.pitch)) return null;
       return { t: 'g', yaw: o.yaw, pitch: o.pitch };
+    case 'use':
+      if (!isNum(o.yaw) || !isNum(o.pitch)) return null;
+      return { t: 'use', yaw: o.yaw, pitch: o.pitch };
     case 'w':
       return o.i === 0 || o.i === 1 ? { t: 'w', i: o.i } : null;
     case 'r': return { t: 'r' };
