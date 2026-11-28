@@ -283,7 +283,7 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
     // (a fresh sound can still pull a bot away, unless it is planting or defusing).
     const goal = sndBotGoal(room, p, now);
     const curious = brain.mode === 'investigate' && now - brain.heardAt < 5000;
-    if (goal && (goal.use || !curious)) {
+    if (goal && (goal.use || !curious || !brain.wp)) {
       if (!brain.wp || Math.hypot(brain.wp.x - goal.x, brain.wp.z - goal.z) > 1.5) { setWaypoint(brain, goal.x, goal.z, now, room); brain.mode = 'roam'; brain.then = null; }
       brain.wpAt = now;
     }
@@ -292,7 +292,9 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       if (brain.mode === 'flank' && brain.then && w0 && Math.hypot(w0.x - p.x, w0.z - p.z) < 2.5) { setWaypoint(brain, brain.then.x, brain.then.z, now, room); brain.then = null; brain.mode = 'investigate'; }
       else { brain.mode = 'roam'; brain.then = null; pickRoamWaypoint(room, p, brain, now); }
     }
-    const w = brain.wp as { x: number; z: number };
+    // never move without a waypoint (stuck detection clears it; an investigating bot may have none left)
+    if (!brain.wp) { brain.mode = 'roam'; brain.then = null; if (goal) setWaypoint(brain, goal.x, goal.z, now, room); else pickRoamWaypoint(room, p, brain, now); }
+    const w = brain.wp ?? { x: p.x, z: p.z };
     const atGoal = goal && Math.hypot(goal.x - p.x, goal.z - p.z) < goal.r;
     if (atGoal) {
       // hold position: plant / defuse, or watch the area (crouched, turning slowly)
