@@ -1,0 +1,12 @@
+Weapon models by Pichuliru, from Poly Pizza (https://poly.pizza/u/Pichuliru).
+License: CC0 1.0 Universal (public domain) — free for personal and commercial use, no attribution required.
+
+raider.glb  = "Assault Rifle West"   https://poly.pizza/m/ss1nz3gJnx
+warhawk.glb = "Rifle Battle East"    https://poly.pizza/m/tJaWNYo064
+hornet.glb  = "Smg West"             https://poly.pizza/m/7Dh5JSbZcp
+stinger.glb = "Smg Compact East"     https://poly.pizza/m/7IK1O1FfXu
+bulldog.glb = "Rifle Assault East"   https://poly.pizza/m/xrJfQgAuDL
+hammer.glb  = "Shotgun Pump West"    https://poly.pizza/m/NfQETBKOiw
+longbow.glb = "Sniper Rifle West"    https://poly.pizza/m/kwJawENuvA
+p45.glb     = "Pistol West"          https://poly.pizza/m/r8RjoAwN5A
+magnum.glb  = "Pistol Full East"     https://poly.pizza/m/pNHeIJFHcQ

@@ -169,6 +169,8 @@ export class Input {
     if (!this.locked || this.typing) return;
     if (e.code === 'Tab' || e.code === 'Space' || e.code === 'Enter' || this.is('scoreboard', e.code) || this.is('chat', e.code)) e.preventDefault();
     if (e.code === 'F9') { e.preventDefault(); this.events.emit('debug', undefined); return; }
+    // Ctrl is a movement key for many players: don't let Ctrl+D / Ctrl+S / Ctrl+F ... trigger browser actions mid-fight
+    if (e.ctrlKey || e.metaKey || e.altKey) e.preventDefault();
     if (e.repeat) return;
     this.press(e.code);
   }
@@ -181,7 +183,25 @@ export class Input {
   /** Desktop: capture the mouse. Touch: start "playing" (shows the on-screen controls). */
   requestLock(): void {
     if (this.touchMode) { this.locked = true; this.events.emit('lock', true); return; }
+    if (this.fullscreen && !document.fullscreenElement) {
+      // fullscreen first (same click), then keyboard lock so Ctrl+W / Ctrl+Q etc. reach the game instead of closing the tab
+      void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => this.lockKeys()).catch(() => {});
+    } else if (document.fullscreenElement) void this.lockKeys();
     void this.canvas.requestPointerLock?.();
+  }
+
+  /** Play in fullscreen with keyboard lock (Chrome / Edge): browser shortcuts like Ctrl+W can't close the game. */
+  fullscreen = true;
+
+  private async lockKeys(): Promise<void> {
+    const kb = (navigator as unknown as { keyboard?: { lock?: (codes?: string[]) => Promise<void> } }).keyboard;
+    if (!kb?.lock) return;
+    // every key except Escape (Escape still leaves the game and fullscreen normally)
+    const codes: string[] = [];
+    for (let c = 65; c <= 90; c++) codes.push(`Key${String.fromCharCode(c)}`);
+    for (let d = 0; d <= 9; d++) codes.push(`Digit${d}`);
+    codes.push('Tab', 'Space', 'Enter', 'Backquote', 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'Backslash', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F1', 'F3', 'F5', 'F6');
+    try { await kb.lock(codes); } catch { /* not allowed here */ }
   }
   exitLock(): void {
     if (this.touchMode) {

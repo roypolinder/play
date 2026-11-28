@@ -6,15 +6,15 @@ export interface ShotHearing { gain?: number; pan?: number; silenced?: boolean; 
 /** Character of each weapon's report: crack loudness, body length/brightness, low punch and tail. */
 interface ShotVoice { crack: number; body: number; bodyLp: number; bodyHp: number; punch: number; punchF: number; tail: number }
 const SHOT_VOICE: Record<WeaponId, ShotVoice> = {
-  raider:  { crack: 1, body: 0.07, bodyLp: 5200, bodyHp: 450, punch: 0.3, punchF: 120, tail: 0.16 },
-  warhawk: { crack: 1.1, body: 0.08, bodyLp: 4800, bodyHp: 400, punch: 0.38, punchF: 110, tail: 0.2 },
-  hornet:  { crack: 0.75, body: 0.05, bodyLp: 6000, bodyHp: 700, punch: 0.18, punchF: 150, tail: 0.1 },
-  stinger: { crack: 0.8, body: 0.055, bodyLp: 5600, bodyHp: 600, punch: 0.22, punchF: 140, tail: 0.12 },
-  bulldog: { crack: 1.05, body: 0.08, bodyLp: 4600, bodyHp: 380, punch: 0.38, punchF: 105, tail: 0.2 },
-  hammer:  { crack: 0.95, body: 0.13, bodyLp: 3600, bodyHp: 220, punch: 0.55, punchF: 90, tail: 0.28 },
-  longbow: { crack: 1.35, body: 0.12, bodyLp: 5000, bodyHp: 350, punch: 0.5, punchF: 95, tail: 0.38 },
-  p45:     { crack: 0.85, body: 0.05, bodyLp: 5500, bodyHp: 550, punch: 0.22, punchF: 150, tail: 0.1 },
-  magnum:  { crack: 1.2, body: 0.1, bodyLp: 4400, bodyHp: 330, punch: 0.45, punchF: 100, tail: 0.24 },
+  raider:  { crack: 0.8, body: 0.085, bodyLp: 3000, bodyHp: 260, punch: 0.55, punchF: 105, tail: 0.2 },
+  warhawk: { crack: 0.85, body: 0.095, bodyLp: 2800, bodyHp: 230, punch: 0.65, punchF: 95, tail: 0.24 },
+  hornet:  { crack: 0.65, body: 0.06, bodyLp: 3600, bodyHp: 380, punch: 0.4, punchF: 125, tail: 0.13 },
+  stinger: { crack: 0.7, body: 0.065, bodyLp: 3300, bodyHp: 330, punch: 0.45, punchF: 120, tail: 0.15 },
+  bulldog: { crack: 0.85, body: 0.1, bodyLp: 2600, bodyHp: 220, punch: 0.7, punchF: 92, tail: 0.25 },
+  hammer:  { crack: 0.75, body: 0.15, bodyLp: 2200, bodyHp: 150, punch: 0.85, punchF: 80, tail: 0.32 },
+  longbow: { crack: 1.0, body: 0.14, bodyLp: 2900, bodyHp: 200, punch: 0.85, punchF: 85, tail: 0.42 },
+  p45:     { crack: 0.7, body: 0.06, bodyLp: 3400, bodyHp: 320, punch: 0.45, punchF: 130, tail: 0.13 },
+  magnum:  { crack: 0.9, body: 0.12, bodyLp: 2700, bodyHp: 200, punch: 0.75, punchF: 90, tail: 0.28 },
 };
 
 /** All sounds are synthesized with WebAudio, so there are no audio assets to ship. */
@@ -141,21 +141,22 @@ export class Sound {
     if (!this.ctx) return;
     const gain = o.gain ?? 1, dist = o.dist ?? 0, silenced = !!o.silenced, indoor = !!o.indoor;
     const st = dist > 12 ? dist / 343 : 0;
-    const lp = Math.max(1400, 18000 / (1 + dist / 25)) * (silenced ? 0.35 : 1);
+    const lp = Math.max(1200, 11000 / (1 + dist / 25)) * (silenced ? 0.4 : 1);
     const wet = (indoor ? 0.22 : 0.04 + Math.min(0.14, dist / 400)) * (silenced ? 0.3 : 1);
     const out = this.shotOut(gain * (silenced ? 0.3 : 0.85), o.pan ?? 0, lp, wet, indoor);
     const v = SHOT_VOICE[weapon];
     const far = Math.min(1, dist / 60);
     // crack: a few milliseconds of bright broadband noise (fades first with distance and with a suppressor)
-    if (!silenced) this.noise(out, { dur: 0.012 + v.crack * 0.006, lp: 16000, hp: 1800, vol: v.crack * (1 - far * 0.8), start: st });
+    if (!silenced) this.noise(out, { dur: 0.01 + v.crack * 0.006, lp: 7500, hp: 1100, vol: v.crack * 0.55 * (1 - far * 0.8), start: st });
     // body: the "bang" itself, mid frequencies, short
-    this.noise(out, { dur: v.body, lp: v.bodyLp, lpEnd: v.bodyLp * 0.25, hp: v.bodyHp, q: 0.9, vol: silenced ? 0.45 : 0.9, start: st });
+    this.noise(out, { dur: v.body, lp: v.bodyLp, lpEnd: v.bodyLp * 0.22, hp: v.bodyHp, q: 0.8, vol: silenced ? 0.5 : 1, start: st });
     // punch: brief low thump, much smaller than the crack
-    this.tone(out, { f0: v.punchF, f1: v.punchF * 0.55, dur: 0.045 + v.punch * 0.04, vol: v.punch * (silenced ? 0.5 : 1), start: st });
+    this.tone(out, { f0: v.punchF, f1: v.punchF * 0.5, dur: 0.05 + v.punch * 0.05, vol: v.punch * (silenced ? 0.5 : 1), start: st });
+    this.noise(out, { dur: 0.05 + v.punch * 0.04, lp: 420, lpEnd: 140, vol: v.punch * 0.6 * (silenced ? 0.4 : 1), start: st });
     // tail: the air settling (longer for big calibres), darker with distance
-    this.noise(out, { dur: v.tail, lp: 2200 * (1 - far * 0.5), lpEnd: 300, hp: 120, vol: 0.22 + far * 0.15, attack: 0.008, start: st + 0.01 });
+    this.noise(out, { dur: v.tail, lp: 1500 * (1 - far * 0.5), lpEnd: 250, hp: 90, vol: 0.25 + far * 0.15, attack: 0.008, start: st + 0.01 });
     // mechanism click for pistols and bolt actions, only audible up close
-    if (dist < 8 && (weapon === 'p45' || weapon === 'longbow')) this.noise(out, { dur: 0.015, lp: 7000, hp: 3000, vol: 0.25, start: st + (weapon === 'longbow' ? 0.5 : 0.03) });
+    if (dist < 8 && (weapon === 'p45' || weapon === 'longbow')) this.noise(out, { dur: 0.015, lp: 5000, hp: 1800, vol: 0.18, start: st + (weapon === 'longbow' ? 0.5 : 0.03) });
   }
 
   hit(head: boolean): void {

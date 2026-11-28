@@ -337,7 +337,7 @@ export function buildSoldier(hue: number, shadows: boolean, cosmetic: CosmeticId
     },
     setShadows,
     dispose() {
-      for (const g of guns.values()) g.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      for (const g of guns.values()) g.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
       flash.geometry.dispose();
     },
   };

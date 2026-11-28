@@ -16,6 +16,8 @@ export interface SettingsData {
   lights: number;
   /** Soldier cosmetic. */
   cos: string;
+  /** Play in fullscreen with keyboard lock (Ctrl+W can't close the tab). */
+  fullscreen: boolean;
 }
 
 /** What each graphics preset sets. */
@@ -27,7 +29,7 @@ export const GFX_PRESETS: Record<GfxPreset, Pick<SettingsData, 'scale' | 'shadow
 };
 
 const KEY = 'coj-settings';
-const DEFAULTS: SettingsData = { sens: 6, fov: 90, vol: 60, shadows: true, scale: 100, name: '', gfx: 'high', fx: 'high', shadowRes: 2048, lights: 4, cos: 'standard' };
+const DEFAULTS: SettingsData = { sens: 6, fov: 90, vol: 60, shadows: true, scale: 100, name: '', gfx: 'high', fx: 'high', shadowRes: 2048, lights: 4, cos: 'standard', fullscreen: true };
 
 /** Persisted user settings. Subscribe to `changes` to react live. */
 export class Settings {

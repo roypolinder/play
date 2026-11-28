@@ -25,6 +25,9 @@ export class WeaponSystem {
   private rn = 0;
   private lastShot = 0;
   private readonly view_ = { yaw: 0, pitch: 0 };
+  /** Visual kick per shot on top of the pattern (camera only, gone within ~0.1 s). */
+  private readonly punch = { yaw: 0, pitch: 0 };
+  private readonly shown = { yaw: 0, pitch: 0 };
   /** When the last sprint (or mantle) ended: the gun needs SPRINT_OUT_S to come back up. */
   private sprintEndAt = 0;
   private wasLowered = false;
@@ -45,7 +48,10 @@ export class WeaponSystem {
   get lowered(): boolean { return this.local.sprinting || this.local.mantling || performance.now() - this.sprintEndAt < SPRINT_OUT_S * 1000; }
 
   /** Camera offset that shows where the next bullet goes: [yaw, pitch]. */
-  get recoilView(): { yaw: number; pitch: number } { return this.view_; }
+  get recoilView(): { yaw: number; pitch: number } {
+    this.shown.yaw = this.view_.yaw + this.punch.yaw; this.shown.pitch = this.view_.pitch + this.punch.pitch;
+    return this.shown;
+  }
 
   /** Called when a (re)spawn gives us fresh equipment. */
   onRespawn(): void {
@@ -77,6 +83,8 @@ export class WeaponSystem {
     const k = 1 - Math.exp(-dt * 40);
     this.view_.yaw += (ty - this.view_.yaw) * k;
     this.view_.pitch += (tp - this.view_.pitch) * k;
+    const pk = Math.exp(-dt * 22);
+    this.punch.yaw *= pk; this.punch.pitch *= pk;
     const edge = this.input.consumeFireEdge();
     // `edge` latches a quick tap/click that was released before this frame, so short taps (touch!) never get lost.
     if (canAct && l.alive && (edge || (this.input.fireHeld && l.weapon.auto))) this.fire();
@@ -175,7 +183,9 @@ export class WeaponSystem {
       const floor = port.y - castMap(map, port.x, port.y, port.z, 0, -1, 0, 20);
       this.fx.casing(port, right.clone().add(fwd.clone().multiplyScalar(-0.3)), floor);
     }
-    this.view.kick(w.kick * 90);
+    this.view.kick(w.kick * 60);
+    this.punch.pitch += w.kick * (ads ? 1.2 : 1.8);
+    this.punch.yaw += (Math.random() - 0.5) * w.kick * 1.2;
     if (l.mag[l.slot] <= 0 && l.res[l.slot] > 0) this.startReloadLocal();
   }
 

@@ -316,6 +316,21 @@ describe('search & destroy', () => {
 });
 
 describe('sniper only', () => {
+  it('re-creating a just-left room code with new settings (2v2 sniper only + bots) gets those settings and bots', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Before', room: 'reuse', mode: { mode: 'tdm', teamSize: 0, bots: false, scoreLimit: 30 } }))!;
+    A.ws.close(); // the room lingers while A's reconnect grace runs
+    await sleep(100);
+    expect(room('reuse')).toBeDefined();
+    const B = (await connectBot(ctx.url, ctx.origin, { name: 'After', room: 'reuse', mode: { mode: 'snipers', teamSize: 2, bots: true, scoreLimit: 10 } }))!;
+    await sleep(300);
+    const r = room('reuse');
+    expect(r.settings.mode).toBe('snipers');
+    expect(botsOf('reuse').length).toBe(3);
+    expect(r.players.get(A.id)?.name).not.toBe('Before');
+    B.ws.close();
+  });
+
+
   it('gives everyone the Longbow as primary', async () => {
     const A = (await connectBot(ctx.url, ctx.origin, { name: 'Scope', room: 'snipe', mode: { mode: 'snipers', teamSize: 1, bots: true, scoreLimit: 10 } }))!;
     await sleep(300);

@@ -3,7 +3,7 @@
 Multiplayer arena FPS in the browser (desktop and phone): Team Deathmatch on 4 themed maps, create-a-class,
 9 weapons with attachments, perks, frag grenades and a UAV killstreak. TypeScript, Three.js client, authoritative Node.js server over WebSockets.
 Almost everything (soldiers, guns, textures, sounds) is generated in code. The only asset files are the house furniture
-models in `src/client/public/models/furniture` (Kenney Furniture Kit, CC0, see the licence file there).
+models in `src/client/public/models/furniture` (Kenney Furniture Kit, CC0, see the licence file there). Weapon models in `src/client/public/models/guns` are by Pichuliru (Poly Pizza, CC0, see the licence file there); the procedural guns in `render/models/guns.ts` show until they load, and stay as the fallback.
 
 ## Develop
 ```bash

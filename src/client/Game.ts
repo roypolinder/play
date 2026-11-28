@@ -51,7 +51,8 @@ import { PlayersPanel } from './ui/PlayersPanel';
 import { Loading } from './ui/Loading';
 import { ServerPicker } from './ui/ServerPicker';
 import { SndView } from './ui/SndView';
-import type { GameMode } from '@shared/lobby';
+import { preloadGunModels } from './render/models/gunModels';
+import { GAME_MODES, type GameMode } from '@shared/lobby';
 import { isSoft } from '@shared/sim';
 import type { ReplayClip, ServerMsgOf } from '@shared/protocol';
 import { CAMO_IDS, CAMOS, camoUnlocked, wlevelFor } from '@shared/weaponxp';
@@ -133,6 +134,7 @@ export class Game {
   private lastOver: { m: ServerMsgOf<'over'>; sum: string } | null = null;
 
   constructor() {
+    void preloadGunModels(WEAPON_IDS); // detailed gun models (the procedural guns show until they arrive)
     const s = this.settings;
     const urlRoom = new URLSearchParams(location.search).get('room');
     this.screens = new Screens(this.classes, {
@@ -142,6 +144,10 @@ export class Game {
       onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.scheduleRoomCheck(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
     bindSettingsPanel(s);
+    this.input.fullscreen = s.data.fullscreen;
+    s.changes.on('fullscreen', (v) => { this.input.fullscreen = v; if (!v && document.fullscreenElement) void document.exitFullscreen(); });
+    // last line of defence (any browser): closing the tab mid-match asks first
+    window.addEventListener('beforeunload', (e) => { if (this.net.connected) { e.preventDefault(); e.returnValue = ''; } });
     if (!this.input.touchMode) bindControlsPanel(this.input);
 
     this.applySettings();
@@ -291,7 +297,7 @@ export class Game {
       this.loadMap(m.map);
       this.setFlags(m.flags);
       if (m.waiting) this.hud.banner('WAITING FOR PLAYERS<small>Share the room code or invite link</small>');
-      this.hud.notice(`ROOM ${m.room.toUpperCase()}${m.teamSize ? ` · ${m.teamSize}v${m.teamSize}` : ''}`, 4000);
+      this.hud.notice(`ROOM ${m.room.toUpperCase()} · ${GAME_MODES[m.mode].toUpperCase()}${m.teamSize ? ` · ${m.teamSize}v${m.teamSize}` : ' · OPEN'}${m.bots ? ' · BOTS' : ''}`, 4500);
       this.screens.error('');
       history.replaceState(null, '', `?room=${m.room}`);
       this.hud.visible(true);

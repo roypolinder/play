@@ -258,7 +258,14 @@ export class GameServer {
       if (!key) { session.send({ t: 'err', m: 'Ranked needs an account. Sign in first.' }); session.close(); return; }
       settings = { mode: 'tdm', teamSize: 2, bots: false, scoreLimit: 20, difficulty: 'normal', isPublic: false, ranked: true };
     }
-    const existing = this.rooms.rooms.get(msg.room);
+    let existing = this.rooms.rooms.get(msg.room);
+    // A room nobody is connected to any more (only players inside their reconnect grace) is stale: whoever opens the code
+    // now with their own settings gets a fresh room. Otherwise "create custom game" would silently reuse the old settings.
+    if (existing && !existing.settings.ranked && msg.mode && typeof msg.mode === 'object' && Object.keys(msg.mode).length && humans(existing).every((q) => q.detachedAt)) {
+      for (const q of [...existing.players.values()]) existing.players.delete(q.id);
+      this.rooms.rooms.delete(msg.room);
+      existing = undefined;
+    }
     if (existing?.settings.ranked && !key) { session.send({ t: 'err', m: 'This is a ranked room. Sign in to join.' }); session.close(); return; }
     const room = this.rooms.getOrCreate(msg.room, settings, isMapChoice(msg.map) ? msg.map : 'rotate');
     if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }

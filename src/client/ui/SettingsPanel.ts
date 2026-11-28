@@ -51,6 +51,10 @@ export function bindSettingsPanel(settings: Settings): void {
   sh.checked = settings.data.shadows;
   sh.onchange = () => { settings.set('shadows', sh.checked); settings.set('gfx', 'custom'); };
 
+  const fs = $<HTMLInputElement>('fullscreen');
+  fs.checked = settings.data.fullscreen;
+  fs.onchange = () => settings.set('fullscreen', fs.checked);
+
   const box = $('gfxpresets');
   const paint = () => {
     box.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('sel', b.dataset.p === settings.data.gfx));

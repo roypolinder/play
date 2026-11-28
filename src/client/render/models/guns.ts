@@ -3,6 +3,7 @@ import type { AttachmentId } from '@shared/attachments';
 import type { WeaponId } from '@shared/weapons';
 import { CAMOS, type CamoId } from '@shared/weaponxp';
 import { box, cyl, mats } from './materials';
+import { gunModelNow, loadGunModel } from './gunModels';
 
 export interface GunModel {
   group: THREE.Group;
@@ -184,6 +185,7 @@ export function buildGun(id: WeaponId, attachments: readonly AttachmentId[] = []
   const a = new Set(attachments);
   const g = new THREE.Group();
   const b = BUILDERS[id](g, a);
+  const body = [...g.children]; // the procedural body (attachments are added after this)
   // camo paints the body (dark/grey parts); wood, sights, glass and an orange fast-mag keep their look
   const paint = camoMaterial(camo);
   if (paint) g.traverse((o) => { if (o instanceof THREE.Mesh && (o.material === mats.dark || o.material === mats.mid) && o !== b.mag) o.material = paint; });
@@ -198,5 +200,31 @@ export function buildGun(id: WeaponId, attachments: readonly AttachmentId[] = []
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, b.muzzleY, mz);
   g.add(muzzle);
-  return { group: g, muzzle, id, aim, mag: b.mag ?? null };
+  const gun: GunModel = { group: g, muzzle, id, aim, mag: b.mag ?? null };
+
+  // swap the procedural body for the detailed model (now if loaded, else as soon as it is)
+  const fit = (model: THREE.Group) => {
+    const pb = new THREE.Box3();
+    for (const o of body) pb.expandByObject(o);
+    const mb = new THREE.Box3().setFromObject(model);
+    if (pb.isEmpty() || mb.isEmpty()) return;
+    const s = (pb.max.z - b.muzzleZ) / Math.max(1e-3, mb.max.z - mb.min.z);
+    const obj = new THREE.Group();
+    for (const c of model.children) {
+      const m = (c as THREE.Mesh).clone();
+      if (paint && !m.userData.keep) m.material = paint;
+      obj.add(m);
+    }
+    obj.scale.setScalar(s);
+    obj.position.set(0, b.muzzleY, b.muzzleZ - mb.min.z * s); // bore on the muzzle line, muzzle end on the muzzle
+    for (const o of body) o.visible = false;
+    if (b.mag) b.mag.visible = false;
+    g.add(obj);
+    // iron sights: aim just over the model's own sights (a red dot keeps its own aim point)
+    if (!a.has('reddot')) aim.y = b.muzzleY + mb.max.y * s + 0.004;
+  };
+  const now = gunModelNow(id);
+  if (now) fit(now);
+  else void loadGunModel(id).then((m) => { if (m) fit(m); });
+  return gun;
 }

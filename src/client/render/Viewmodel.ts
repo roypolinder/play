@@ -58,7 +58,7 @@ export class Viewmodel {
   setLoadout(primary: WeaponId, atts: readonly AttachmentId[], secondary: WeaponId, camo: CamoId = 'none'): void {
     for (const g of this.guns) {
       this.root.remove(g.group);
-      g.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      g.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
     }
     this.guns = [buildGun(primary, atts, camo), buildGun(secondary, [])];
     (this.guns[0] as GunModel).group.userData.silenced = atts.includes('suppressor');

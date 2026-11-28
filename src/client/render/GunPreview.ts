@@ -49,7 +49,7 @@ export function gunPicture(id: WeaponId, att: readonly AttachmentId[] = [], w = 
   r.render(scene, cam);
   const url = r.domElement.toDataURL('image/png');
   scene.remove(g);
-  g.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+  g.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.shared) o.geometry.dispose(); });
   cache.set(key, url);
   return url;
 }
