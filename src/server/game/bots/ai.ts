@@ -34,6 +34,8 @@ export interface BotBrain {
   reaction: number;
   /** Aim error that shrinks while tracking a target: [yaw, pitch]. */
   aimErr: [number, number];
+  /** Random phase for the aim wobble. */
+  phase: number;
   /** Last place an enemy was seen. */
   last: { x: number; z: number; t: number; id: number } | null;
   wp: { x: number; z: number } | null;
@@ -61,7 +63,7 @@ export interface BotBrain {
 }
 
 export const newBrain = (skill = 0.55): BotBrain => ({
-  skill, mode: 'roam', target: null, seenAt: 0, reaction: 400, aimErr: [0, 0], last: null, wp: null, wpAt: 0, then: null,
+  skill, mode: 'roam', target: null, seenAt: 0, reaction: 400, aimErr: [0, 0], phase: Math.random() * 100, last: null, wp: null, wpAt: 0, then: null,
   strafe: 1, strafeUntil: 0, stuckX: 0, stuckZ: 0, stuckAt: 0, jumpUntil: 0, cover: null, coverUntil: 0, nextCoverAt: 0,
   burst: 0, pauseUntil: 0, nextGrenadeAt: Date.now() + 6000, heardAt: 0, crouch: false, lazyReload: Math.random() < 0.25,
   path: null, pathFor: null, pathAt: 0,
@@ -248,8 +250,10 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
     brain.aimErr = [brain.aimErr[0] * k, brain.aimErr[1] * k];
     // a tracking wobble that never settles: big for weak bots (most of their shots miss), tiny for sharp ones
     const wob = 0.004 + (1 - sk) ** 2 * 0.06;
-    wantYaw = Math.atan2(-dx, -dz) + brain.aimErr[0] + wob * Math.sin(now / 370 + p.id * 1.7);
-    wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + brain.aimErr[1] + wob * 0.6 * Math.sin(now / 290 + p.id);
+    // two out-of-step waves with a random phase per bot: no lucky rhythm where the wobble keeps crossing the target
+    const ph = brain.phase;
+    wantYaw = Math.atan2(-dx, -dz) + brain.aimErr[0] + wob * (0.65 * Math.sin(now / 370 + ph) + 0.35 * Math.sin(now / 133 + ph * 2.3));
+    wantPitch = Math.atan2(dy, Math.hypot(dx, dz)) + brain.aimErr[1] + wob * 0.6 * (0.65 * Math.sin(now / 290 + ph * 1.7) + 0.35 * Math.sin(now / 111 + ph * 0.7));
     // movement while fighting: hold a comfortable range, strafe, crouch for long shots
     const ideal = p.weapon.cat === 'Shotgun' ? 5 : p.weapon.cat === 'SMG' ? 9 : p.weapon.cat === 'Sniper' ? 30 : 16;
     f = bestD > ideal * 1.4 ? 1 : bestD < ideal * 0.5 ? -1 : 0;
@@ -347,7 +351,15 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       const [ry, rp] = recoilOffset(w, recoverRecoil(w, p.rn, (now - p.lastShot) / 1000), recoilScale(ads === 1, p.cr));
       const comp = 0.05 + sk * 0.85;
       const shake = (1 - sk) * 0.02;
-      shoot(room, p, { yaw: p.yaw - ry * comp + rand(-shake, shake), pitch: p.pitch - rp * comp + rand(-shake, shake), ads, d: 40 }, now);
+      // how often a shot is meant to land: easy ~20%, normal ~60%, hard ~90%+. A planned miss goes just past the body
+      // (a near miss that still cracks by), so accuracy follows the skill instead of the luck of the wobble.
+      let missYaw = 0, missPitch = 0;
+      if (t && Math.random() > 0.15 + sk * 0.85) {
+        const dist = Math.max(2, Math.hypot(t.x - p.x, t.z - p.z));
+        const off = (0.75 + Math.random() * 0.9) / dist, a = Math.random() * Math.PI * 2;
+        missYaw = Math.cos(a) * off; missPitch = Math.sin(a) * off * 1.4;
+      }
+      shoot(room, p, { yaw: p.yaw - ry * comp + rand(-shake, shake) + missYaw, pitch: p.pitch - rp * comp + rand(-shake, shake) + missPitch, ads, d: 40 }, now);
     }
   }
   if (p.mag[p.slot] === 0 && !p.reloading) startReload(p, now);

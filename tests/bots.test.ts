@@ -251,13 +251,13 @@ describe('difficulty', () => {
   }
 
   it('easy bots miss far more and shoot less than hard bots', async () => {
-    const [easy, hard] = await Promise.all([trial('easy', 6000), trial('hard', 6000)]);
-    // measured without load: easy ~16% accuracy, hard ~97%, hard fires about twice as often; margins leave room for a busy CI
+    const [easy, hard] = await Promise.all([trial('easy', 9000), trial('hard', 9000)]);
+    // measured over 8 runs: easy 3-33% accuracy, hard 87-94%; margins leave room for a busy CI
     const info = `easy ${easy.hits}/${easy.shots}, hard ${hard.hits}/${hard.shots}`;
     expect(hard.hits, info).toBeGreaterThan(easy.hits * 2);
     expect(hard.hits / Math.max(1, hard.shots), info).toBeGreaterThan(0.6);
     expect(easy.hits / Math.max(1, easy.shots), info).toBeLessThan(0.5);
-  }, 20000);
+  }, 25000);
 });
 
 describe('search & destroy', () => {
