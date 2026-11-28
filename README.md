@@ -56,3 +56,10 @@ Players can register and sign in from the menu. XP, level, win/loss stats and sa
 `$DATA_DIR/accounts.json` (`/var/lib/callofjemoeder` on the VPS, created by `deploy.sh`; back this file up).
 Passwords are hashed with scrypt, session tokens are stored only as hashes, and sign-in is rate limited per IP.
 Guests can still play without an account.
+
+## Game modes
+
+- **Play vs Bots**: instant 3v3 with bots filling the teams. Friends can join with the room code (party).
+- **Quick Match**: joins a public real-player lobby, or opens a 2v2 and waits until it is full. No bots.
+- **Custom Game**: choose 1v1 / 2v2 / 3v3 / 4v4 (or an open room), score limit, map, bots on/off, public or private.
+  Without bots a match only starts when every slot is a real player. Public games appear in the browser.

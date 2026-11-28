@@ -32,6 +32,7 @@ import { ClassEditor } from './ui/ClassEditor';
 import { MapPicker } from './ui/MapPicker';
 import { fetchRoomInfo } from './net/roomInfo';
 import { Account } from './net/Account';
+import type { JoinMode } from './ui/Lobby';
 import { AccountPanel } from './ui/AccountPanel';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
@@ -89,7 +90,7 @@ export class Game {
     const s = this.settings;
     const urlRoom = new URLSearchParams(location.search).get('room');
     this.screens = new Screens(this.classes, {
-      onJoin: (name, room) => this.join(name, room),
+      onJoin: (name, room, mode) => this.join(name, room, mode),
       onResume: () => this.input.requestLock(),
       onLeave: () => { this.net.close(); this.endSession(); this.screens.open(false); this.scheduleRoomCheck(); },
     }, { name: s.data.name, room: cleanRoom(urlRoom ?? 'main') });
@@ -154,7 +155,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ session lifecycle
-  private join(rawName: string, rawRoom: string): void {
+  private join(rawName: string, rawRoom: string, mode?: JoinMode): void {
     if (this.net.active) return; // already connecting/connected
     const name = rawName.trim().slice(0, 16) || 'Player';
     this.settings.set('name', name);
@@ -173,7 +174,7 @@ export class Game {
     void fetchRoomInfo(room, ctl.signal).then((info) => {
       clearTimeout(timer);
       if (info?.exists) this.mapPicker.setRoom(info, room);
-      this.net.open({ t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
+      this.net.open({ t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
     });
   }
 
@@ -201,7 +202,8 @@ export class Game {
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
       for (const p of m.players) this.roster.players.set(p.id, p);
       this.loadMap(m.map);
-      this.screens.setLimit(m.killLimit);
+      if (m.waiting) this.hud.banner('WAITING FOR PLAYERS<small>Share the room code or invite link</small>');
+      this.hud.notice(`ROOM ${m.room.toUpperCase()}${m.teamSize ? ` · ${m.teamSize}v${m.teamSize}` : ''}`, 4000);
       this.screens.error('');
       history.replaceState(null, '', `?room=${m.room}`);
       this.hud.visible(true);
@@ -247,6 +249,7 @@ export class Game {
       if (m.map !== this.arena.map.id) { this.loadMap(m.map); this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500); }
     });
     net.on('err', (m) => { this.lastError = m.m; });
+    net.on('wait', (m) => this.hud.banner(`WAITING FOR PLAYERS ${m.have}/${m.need}<small>The match starts when the lobby is full</small>`));
     net.on('prog', (m) => { this.account.setXp(m.xp); this.hud.notice(`+${m.gained} XP`, 1500); });
     net.on('ping', (m) => net.send({ t: 'pong', n: m.n }));
     net.onClose((wasOpen) => {

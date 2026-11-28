@@ -51,7 +51,8 @@
       <div class="brand">CALL OF <span>JEMOEDER</span><small id="brandsub">ARENA WARFARE</small></div>
       <nav>
         <button id="nav-resume" class="navbtn hidden">RESUME</button>
-        <button id="nav-play" class="navbtn on">PLAY</button>
+        <button id="nav-home" class="navbtn on">HOME</button>
+        <button id="nav-play" class="navbtn">CUSTOM GAME</button>
         <button id="nav-class" class="navbtn">CREATE A CLASS</button>
         <button id="nav-settings" class="navbtn">SETTINGS</button>
         <button id="nav-leave" class="navbtn hidden">LEAVE GAME</button>
@@ -59,7 +60,8 @@
       <p class="keys"><b>WASD</b> move · <b>Space</b> jump · <b>LMB</b> fire · <b>RMB</b> aim · <b>R</b> reload · <b>1/2</b> or wheel switch · <b>G</b> grenade · <b>Tab</b> scores · <b>Enter</b> chat</p>
     </div>
 
-    <section id="p-play" class="panel">
+    <section id="p-home" class="panel">
+      <h2>HOME</h2>
       <div id="acct">
         <div id="acct-guest">
           <div class="lbl">ACCOUNT</div>
@@ -76,21 +78,38 @@
           <div id="xpbar"><div id="xpfill"></div></div>
         </div>
       </div>
-      <h2>TEAM DEATHMATCH</h2>
-      <p class="mode">First team to <b id="limit">30</b> kills wins. Three-kill streak calls in a UAV.</p>
       <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
-      <div class="lbl maplbl">MAP</div>
-      <div id="mapcards"></div>
-      <div id="mapnote"></div>
       <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
-      <label>Room code <input id="room" maxlength="16" autocomplete="off" spellcheck="false"></label>
-      <div class="row">
-        <button id="play" class="primary">JOIN MATCH</button>
-        <button id="private">Private room</button>
-        <button id="copy">Copy invite link</button>
+      <div id="modes">
+        <button id="go-bots" class="modecard"><b>PLAY VS BOTS</b><span>Instant action. Bots fill the teams. Share the room code to party up with friends.</span></button>
+        <button id="go-quick" class="modecard"><b>QUICK MATCH</b><span>Random players. Real players only: the match starts when the 2v2 lobby is full.</span></button>
+        <button id="go-custom" class="modecard"><b>CUSTOM GAME</b><span>1v1, 2v2, 3v3, 4v4. Private codes, public browser, bots on or off.</span></button>
       </div>
       <div id="err"></div>
       <div class="cls-sum"><span class="lbl">ACTIVE CLASS</span><div id="clssum"></div></div>
+    </section>
+
+    <section id="p-play" class="panel hidden">
+      <h2>CUSTOM GAME</h2>
+      <div class="formgrid">
+        <label>Mode <select id="c-mode"><option value="1">1v1</option><option value="2" selected>2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="0">Open room (up to 8)</option></select></label>
+        <label>Score to win <select id="c-score"><option>10</option><option>20</option><option selected>30</option><option>50</option></select></label>
+        <label class="chk"><input type="checkbox" id="c-bots"> Fill empty slots with bots</label>
+        <label class="chk"><input type="checkbox" id="c-public" checked> Show in public games</label>
+      </div>
+      <div class="mode">Without bots the match waits until every slot is a real player.</div>
+      <div class="lbl maplbl">MAP</div>
+      <div id="mapcards"></div>
+      <div id="mapnote"></div>
+      <label>Room code <input id="room" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <button id="play" class="primary">CREATE / JOIN</button>
+        <button id="private">Random code</button>
+        <button id="copy">Copy invite link</button>
+      </div>
+      <div id="err2"></div>
+      <h2 class="spaced">PUBLIC GAMES</h2>
+      <div id="lobbylist"><div class="empty">Loading…</div></div>
     </section>
 
     <section id="p-class" class="panel wide hidden"></section>

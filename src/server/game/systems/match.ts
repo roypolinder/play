@@ -51,7 +51,7 @@ export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
 }
 
 export function boardMsg(room: Room): Extract<ServerMsg, { t: 'board' }> {
-  const rows: BoardRow[] = [...room.players.values()].map((p) => [p.id, p.name, p.kills, p.deaths, Math.round(p.rtt), p.team]);
+  const rows: BoardRow[] = [...room.players.values()].map((p) => [p.id, p.name, p.kills, p.deaths, p.isBot ? 0 : Math.round(p.rtt), p.team]);
   return { t: 'board', s: room.score, p: rows };
 }
 
@@ -82,9 +82,23 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
 }
 
 /** Respawns and round lifecycle; called every server tick. */
-export function tickMatch(room: Room, now: number, scoreLimit: number): void {
+export function tickMatch(room: Room, now: number): void {
+  if (room.state === 'wait') {
+    const have = [...room.players.values()].length;
+    if (have >= room.capacity) {
+      room.state = 'play';
+      room.resetRound();
+      room.broadcast({ t: 'newround', map: room.map.id });
+      for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; spawnPlayer(room, p, now); }
+      room.broadcast(boardMsg(room));
+    } else if (now - room.lastWaitMsg > 1000) {
+      room.lastWaitMsg = now;
+      room.broadcast({ t: 'wait', have, need: room.capacity });
+    }
+    return;
+  }
   if (room.state === 'play') {
-    const win = room.score.findIndex((s) => s >= scoreLimit);
+    const win = room.score.findIndex((s) => s >= room.settings.scoreLimit);
     if (win >= 0) {
       room.state = 'over';
       room.nextRoundAt = now + 8000;

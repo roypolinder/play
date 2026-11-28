@@ -9,6 +9,10 @@ export interface RoomInfo {
   rotating?: boolean;
   players?: number;
   max: number;
+  teamSize?: number;
+  bots?: boolean;
+  scoreLimit?: number;
+  state?: 'wait' | 'play' | 'over';
 }
 
 /** Account data the client may see. */

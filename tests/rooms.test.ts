@@ -1,25 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_IDS } from '@shared/maps';
 import { RoomManager } from '../src/server/game/RoomManager';
+import { OPEN_ROOM, sanitizeSettings } from '@shared/lobby';
 import { parseClientMessage } from '../src/server/net/parse';
 
 describe('rooms and maps', () => {
   it('a fixed-map room never rotates', () => {
-    const room = new RoomManager(5).getOrCreate('a', 'dustbowl')!;
+    const room = new RoomManager(5, 8).getOrCreate('a', OPEN_ROOM, 'dustbowl')!;
     expect(room.map.id).toBe('dustbowl');
     expect(room.advanceMap()).toBe(false);
     expect(room.map.id).toBe('dustbowl');
   });
   it('a rotating room visits every map before repeating', () => {
-    const room = new RoomManager(5).getOrCreate('b', 'rotate')!;
+    const room = new RoomManager(5, 8).getOrCreate('b', OPEN_ROOM, 'rotate')!;
     const seen = new Set([room.map.id]);
     for (let i = 1; i < MAP_IDS.length; i++) { expect(room.advanceMap()).toBe(true); seen.add(room.map.id); }
     expect(seen.size).toBe(MAP_IDS.length);
   });
   it('respects the room cap', () => {
-    const rm = new RoomManager(1);
-    expect(rm.getOrCreate('x')).not.toBeNull();
-    expect(rm.getOrCreate('y')).toBeNull();
+    const rm = new RoomManager(1, 8);
+    expect(rm.getOrCreate('x', OPEN_ROOM)).not.toBeNull();
+    expect(rm.getOrCreate('y', OPEN_ROOM)).toBeNull();
   });
 });
 
@@ -30,5 +31,15 @@ describe('parse', () => {
   });
   it('rejects malformed messages', () => {
     for (const bad of ['', '[]', '{"t":"nope"}', '{"t":"f","yaw":"a","pitch":0}', '{"t":"w","i":2}']) expect(parseClientMessage(bad)).toBeNull();
+  });
+});
+
+describe('room settings', () => {
+  it('sanitises untrusted settings', () => {
+    expect(sanitizeSettings(undefined, 8, 30)).toEqual({ teamSize: 0, bots: false, scoreLimit: 30, isPublic: true });
+    expect(sanitizeSettings({ teamSize: 2, bots: true, scoreLimit: 10, isPublic: false }, 8, 30)).toEqual({ teamSize: 2, bots: true, scoreLimit: 10, isPublic: false });
+    expect(sanitizeSettings({ teamSize: 99, bots: true, scoreLimit: 7 }, 8, 30)).toEqual({ teamSize: 0, bots: false, scoreLimit: 30, isPublic: true });
+    expect(sanitizeSettings({ teamSize: 4 }, 6, 30).teamSize).toBe(0); // can't exceed the per-room cap
+    expect(sanitizeSettings('x', 8, 30).teamSize).toBe(0);
   });
 });

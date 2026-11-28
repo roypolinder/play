@@ -1,18 +1,19 @@
 import { MAP_IDS, isMapId, type MapChoice, type MapId } from '@shared/maps';
+import type { RoomSettings } from '@shared/lobby';
 import type { AccountStore } from '../accounts/store';
 import { Room } from './Room';
 
 export class RoomManager {
   readonly rooms = new Map<string, Room>();
-  constructor(private readonly maxRooms: number, private readonly accounts: AccountStore | null = null) {}
+  constructor(private readonly maxRooms: number, private readonly maxPlayers: number, private readonly accounts: AccountStore | null = null) {}
 
   /** Existing room, or a new one (null when the server is at its room cap). */
-  getOrCreate(name: string, choice: MapChoice = 'rotate'): Room | null {
+  getOrCreate(name: string, settings: RoomSettings, choice: MapChoice = 'rotate'): Room | null {
     let room = this.rooms.get(name);
     if (!room) {
       if (this.rooms.size >= this.maxRooms) return null;
       const rotation: MapId[] = isMapId(choice) ? [choice] : [...MAP_IDS].sort(() => Math.random() - 0.5);
-      room = new Room(name, rotation);
+      room = new Room(name, rotation, settings, this.maxPlayers);
       room.accounts = this.accounts;
       this.rooms.set(name, room);
     }

@@ -3,6 +3,7 @@ import type { ServerMsg } from '@shared/protocol';
 import type { GrenadeState } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
 import { MAPS, type MapDef, type MapId } from '@shared/maps';
+import type { RoomSettings } from '@shared/lobby';
 import type { Player } from './Player';
 
 export interface ServerGrenade extends GrenadeState { id: number; owner: number; team: TeamId; born: number }
@@ -10,8 +11,10 @@ export interface ServerGrenade extends GrenadeState { id: number; owner: number;
 export class Room {
   readonly players = new Map<number, Player>();
   nextId = 1;
-  state: 'play' | 'over' = 'play';
+  /** `wait`: not enough real players yet (no kills count); `play`; `over`: between rounds. */
+  state: 'wait' | 'play' | 'over' = 'play';
   nextRoundAt = 0;
+  lastWaitMsg = 0;
   score: [number, number] = [0, 0];
   /** Set by the RoomManager; receives XP and stats for logged-in players. */
   accounts: AccountStore | null = null;
@@ -30,9 +33,13 @@ export class Room {
   get rotating(): boolean { return this.rotation.length > 1; }
 
   /** `rotation` is the list of maps this room cycles through, one per round. */
-  constructor(readonly name: string, private readonly rotation: MapId[]) {
+  constructor(readonly name: string, private readonly rotation: MapId[], readonly settings: RoomSettings, readonly maxPlayers: number) {
     this.map = MAPS[rotation[0] as MapId];
+    this.state = settings.teamSize > 0 && !settings.bots ? 'wait' : 'play';
   }
+
+  /** Total slots: both teams full. */
+  get capacity(): number { return this.settings.teamSize > 0 ? Math.min(this.maxPlayers, this.settings.teamSize * 2) : this.maxPlayers; }
 
   /** Switch to the next map in the rotation (no-op for single-map rooms). */
   advanceMap(): boolean {

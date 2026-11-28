@@ -23,7 +23,7 @@ nav{margin-top:40px;display:flex;flex-direction:column;gap:6px}
 .panel h2{font-size:15px;letter-spacing:4px;color:var(--acc);margin-bottom:12px}
 .mode{color:var(--dim);font-size:14px;margin-bottom:18px;line-height:1.5}.mode b{color:#fff}
 label{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:12px 0;color:#c3ceda;font-size:14px}
-input[type=text],input:not([type]){background:#0b0f14;border:1px solid var(--line);color:#fff;padding:10px 12px;font-size:15px;width:58%;outline:none}
+input[type=text],input[type=password],input:not([type]){background:#0b0f14;border:1px solid var(--line);color:#fff;padding:10px 12px;font-size:15px;width:58%;outline:none}
 input:focus{border-color:var(--acc)}
 input[type=range]{width:58%;accent-color:var(--acc)}
 label.chk{justify-content:flex-start}
@@ -32,7 +32,7 @@ button{background:#1d2530;color:#eef2f6;border:1px solid #324052;padding:11px 16
 button:hover{background:#27323f}
 button.primary{background:var(--acc);border-color:var(--acc);color:#111;font-weight:900;letter-spacing:3px;padding:12px 30px}
 button.primary:hover{background:#ff9140}
-#err{color:#ff6b6b;margin-top:12px;min-height:18px;font-size:14px}
+#err,#err2{color:#ff6b6b;margin-top:12px;min-height:18px;font-size:14px}
 #gpuwarn{background:#3a2410;border:1px solid var(--acc);color:#ffd9b3;padding:10px 12px;font-size:13px;line-height:1.5;margin-bottom:14px;user-select:text}#gpuwarn code{color:#fff}
 .cls-sum{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
 .lbl{font-size:11px;letter-spacing:3px;color:var(--dim)}
@@ -202,7 +202,7 @@ body.touch #streaks span{font-size:9px;padding:2px 5px}
 /* account */
 #acct{margin-bottom:14px;padding:10px 12px;background:rgba(10,14,20,.55);border:1px solid #2b3440}
 #acct .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#acct input{width:130px}
+#acct input[type=text],#acct input[type=password]{width:130px}
 #acct-msg{font-size:12px;color:#8fa0b3;margin-top:6px}
 #acct-msg.bad{color:#ff7a6a}
 #lvl{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;background:#ff7a1a;color:#111;font-weight:900;font-size:18px}
@@ -210,3 +210,19 @@ body.touch #streaks span{font-size:9px;padding:2px 5px}
 #xpbar{height:6px;background:#1c2530;margin-top:8px}
 #xpfill{height:100%;width:0;background:#ff7a1a;transition:width .5s}
 body.touch #acct input{width:100px}
+
+/* home + lobbies */
+#modes{display:grid;gap:10px;margin:16px 0}
+.modecard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:16px 18px;background:rgba(255,255,255,.04);border:1px solid #2b3440;border-left:4px solid var(--acc);color:#fff;cursor:pointer;font-size:14px}
+.modecard b{font-size:18px;letter-spacing:3px}
+.modecard span{color:#9fb0c2;font-size:13px;font-weight:400;letter-spacing:0}
+.modecard:hover{background:rgba(255,122,26,.12)}
+.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:8px 0}
+.formgrid label.chk{display:flex;gap:8px;align-items:center}
+.panel select{background:#141a22;color:#fff;border:1px solid #2b3440;padding:8px;font-size:14px;width:100%}
+.panel h2.spaced{margin-top:24px}
+#lobbylist .empty{color:#8fa0b3;font-size:13px;padding:8px 0}
+.lobrow{display:grid;grid-template-columns:90px 1fr auto auto;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid #222b36;font-size:13px}
+.lobrow span{color:#9fb0c2}.lobrow .cnt{color:#fff;font-weight:700}
+.lobrow button{padding:6px 14px;font-size:12px}
+#banner small{display:block;font-size:14px;letter-spacing:2px;margin-top:6px}

@@ -23,6 +23,7 @@ export class Player implements MoveState {
   respawnAt = 0; protectUntil = 0;
   /** Account key when logged in (stats and XP are saved), else null. */
   account: string | null = null;
+  isBot = false;
 
   // equipment
   loadout: Loadout;

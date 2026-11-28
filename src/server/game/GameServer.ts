@@ -2,6 +2,7 @@
 import type { ClientMsg } from '@shared/protocol';
 import { SNAPSHOT_MS } from '@shared/constants';
 import { sanitizeLoadout } from '@shared/loadout';
+import { sanitizeSettings, type LobbyEntry } from '@shared/lobby';
 import { isMapChoice } from '@shared/maps';
 import type { RoomInfo } from '@shared/api';
 import type { Config } from '../config';
@@ -15,6 +16,7 @@ import { simulateGrenades, throwGrenade } from './systems/grenades';
 import { useStreak } from './systems/streaks';
 import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
 import { sendSnapshots } from './systems/snapshot';
+import { balanceBots, freeSlotFor, humans, tickBots } from './systems/bots';
 
 function cleanName(s: string): string {
   const out = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
@@ -26,7 +28,7 @@ export class GameServer {
   private timers: NodeJS.Timeout[] = [];
 
   constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs'>, readonly accounts: AccountStore | null = null) {
-    this.rooms = new RoomManager(cfg.maxRooms, accounts);
+    this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts);
   }
 
   start(): void {
@@ -40,7 +42,22 @@ export class GameServer {
   roomInfo(name: string): RoomInfo {
     const room = this.rooms.rooms.get(name);
     if (!room) return { exists: false, max: this.cfg.maxPerRoom };
-    return { exists: true, map: room.map.id, rotating: room.rotating, players: room.players.size, max: this.cfg.maxPerRoom };
+    return {
+      exists: true, map: room.map.id, rotating: room.rotating, players: humans(room).length, max: room.capacity,
+      teamSize: room.settings.teamSize, bots: room.settings.bots, scoreLimit: room.settings.scoreLimit, state: room.state,
+    };
+  }
+
+  /** Public games for the browser (joinable ones first). */
+  listPublic(): LobbyEntry[] {
+    return [...this.rooms.rooms.values()]
+      .filter((r) => r.settings.isPublic && humans(r).length > 0)
+      .map((r): LobbyEntry => ({
+        name: r.name, map: r.map.id, teamSize: r.settings.teamSize, bots: r.settings.bots, scoreLimit: r.settings.scoreLimit,
+        humans: humans(r).length, capacity: r.capacity, state: r.state,
+      }))
+      .sort((a, b) => Number(b.humans < b.capacity) - Number(a.humans < a.capacity) || b.humans - a.humans)
+      .slice(0, 30);
   }
 
   stop(): void { for (const t of this.timers) clearInterval(t); this.timers = []; }
@@ -48,9 +65,10 @@ export class GameServer {
   tick(now: number): void {
     for (const room of this.rooms.rooms.values()) {
       for (const p of [...room.players.values()]) {
-        if (p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
+        if (!p.isBot && p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
       }
-      tickMatch(room, now, this.cfg.scoreLimit);
+      tickMatch(room, now);
+      tickBots(room, now);
       room.runScheduled(now);
       simulateGrenades(room, now);
       sendSnapshots(room, now);
@@ -89,9 +107,10 @@ export class GameServer {
   }
 
   private join(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): void {
-    const room = this.rooms.getOrCreate(msg.room, isMapChoice(msg.map) ? msg.map : 'rotate');
+    const settings = sanitizeSettings(msg.mode, this.cfg.maxPerRoom, this.cfg.scoreLimit);
+    const room = this.rooms.getOrCreate(msg.room, settings, isMapChoice(msg.map) ? msg.map : 'rotate');
     if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }
-    if (room.players.size >= this.cfg.maxPerRoom) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
+    if (!freeSlotFor(room)) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
     const key = this.accounts?.keyFor(msg.token) ?? null;
     if (key && [...room.players.values()].some((q) => q.account === key)) { session.send({ t: 'err', m: 'This account is already in the room.' }); session.close(); return; }
     const name = key ? (this.accounts?.displayName(key) ?? cleanName(msg.name)) : cleanName(msg.name);
@@ -100,10 +119,11 @@ export class GameServer {
     session.player = p;
     room.players.set(p.id, p);
     p.send({
-      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: this.cfg.scoreLimit, loadout: p.loadout,
+      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: room.settings.scoreLimit, teamSize: room.settings.teamSize, bots: room.settings.bots, waiting: room.state === 'wait', loadout: p.loadout,
       players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
     });
     spawnPlayer(room, p);
+    balanceBots(room);
     room.broadcast(boardMsg(room));
     room.broadcast({ t: 'sys', m: `${p.name} joined` });
   }
@@ -113,7 +133,8 @@ export class GameServer {
     if (!p) return;
     const room = p.room;
     room.players.delete(p.id);
-    if (room.players.size === 0) { this.rooms.removeIfEmpty(room); return; }
+    if (humans(room).length === 0) { room.players.clear(); this.rooms.removeIfEmpty(room); return; }
+    balanceBots(room);
     room.broadcast(boardMsg(room));
     room.broadcast({ t: 'sys', m: `${p.name} left` });
   }

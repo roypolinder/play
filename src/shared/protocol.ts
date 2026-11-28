@@ -29,7 +29,7 @@ export interface MeState {
 
 // ---- client -> server
 export type ClientMsg =
-  | { t: 'join'; name: string; room: string; loadout?: unknown; map?: unknown; token?: unknown }
+  | { t: 'join'; name: string; room: string; loadout?: unknown; map?: unknown; token?: unknown; mode?: unknown }
   | { t: 'c'; c: CmdTuple[] }
   | { t: 'f'; yaw: number; pitch: number; ads: 0 | 1; d: number }
   | { t: 'r' }
@@ -42,7 +42,7 @@ export type ClientMsg =
 
 // ---- server -> client
 export type ServerMsg =
-  | { t: 'welcome'; id: number; team: TeamId; room: string; map: MapId; killLimit: number; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
+  | { t: 'welcome'; id: number; team: TeamId; room: string; map: MapId; killLimit: number; teamSize: number; bots: boolean; waiting: boolean; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
   | { t: 'respawn'; x: number; y: number; z: number; yaw: number; mh: number; spd: number; loadout: Loadout }
   | { t: 's'; n: number; ack: number; me: MeState; p: PlayerSnap[] }
   | { t: 'board'; s: [number, number]; p: BoardRow[] }
@@ -64,6 +64,8 @@ export type ServerMsg =
   | { t: 'strike'; by: number; team: TeamId; x: number; z: number; dx: number; dz: number; ms: number }
   | { t: 'over'; team: TeamId; ms: number }
   | { t: 'newround'; map: MapId }
+  /** Waiting for a full lobby of real players. */
+  | { t: 'wait'; have: number; need: number }
   | { t: 'ping'; n: number }
   | { t: 'sys'; m: string }
   | { t: 'chat'; id: number; m: string }

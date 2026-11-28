@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RoomInfo } from '@shared/api';
+import type { LobbyEntry } from '@shared/lobby';
 import type { AccountStore } from './accounts/store';
 import { MAX_ROOM_NAME } from '@shared/constants';
 import { clientIp } from './net/ip';
@@ -24,7 +25,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
 
-export interface HttpApi { roomInfo(name: string): RoomInfo }
+export interface HttpApi { roomInfo(name: string): RoomInfo; listPublic(): LobbyEntry[] }
 
 const ROOM_ROUTE = new RegExp(`^/api/room/([a-z0-9_-]{1,${MAX_ROOM_NAME}})$`);
 const API_LIMIT = { windowMs: 10_000, max: 20 };
@@ -67,6 +68,7 @@ export function createHttpServer(distDir: string, api: HttpApi, accounts: Accoun
       if (!h || now - h.start > API_LIMIT.windowMs) hits.set(ip, { start: now, n: 1 });
       else if (++h.n > API_LIMIT.max) { res.writeHead(429, { 'Retry-After': '10' }).end(); return; }
       if (hits.size > 5000) hits.clear();
+      if (urlPath === '/api/rooms') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(api.listPublic())); return; }
       const m = ROOM_ROUTE.exec(urlPath);
       if (!m) { res.writeHead(404).end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(api.roomInfo(m[1] as string)));
