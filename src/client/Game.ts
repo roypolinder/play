@@ -159,8 +159,16 @@ export class Game {
       void document.documentElement.requestFullscreen?.().catch(() => {});
       void (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')?.catch(() => {});
     }
-    this.input.requestLock();
-    this.net.open({ t: 'join', name, room: cleanRoom(rawRoom), loadout: this.classes.active, map: this.mapPicker.value });
+    this.input.requestLock(); // must stay inside the click gesture
+    const room = cleanRoom(rawRoom);
+    // Re-check the room right now: if it already exists its map is fixed, whatever the picker still shows.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 800);
+    void fetchRoomInfo(room, ctl.signal).then((info) => {
+      clearTimeout(timer);
+      if (info?.exists) this.mapPicker.setRoom(info, room);
+      this.net.open({ t: 'join', name, room, loadout: this.classes.active, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
+    });
   }
 
   private endSession(): void {

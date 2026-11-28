@@ -1,6 +1,6 @@
 import type { CmdTuple } from '@shared/protocol';
 import { stepMove } from '@shared/sim';
-import { clamp } from '@shared/math';
+import { clamp, wrapAngle } from '@shared/math';
 import type { Player } from '../Player';
 
 const CMD_RATE = 62; // commands/second a client may send (60 Hz + slack)
@@ -16,8 +16,9 @@ export function applyCommands(p: Player, cmds: CmdTuple[], now: number): void {
     if (f !== 0 || s !== 0 || j === 1 || Math.abs(yaw - p.yaw) > 1e-3 || Math.abs(pitch - p.pitch) > 1e-3) p.lastActive = now;
     if (p.tokens < 1 || !p.alive) continue;
     p.tokens--;
-    stepMove(p, { f, s, j: j === 1, yaw }, p.room.map);
-    p.yaw = yaw;
+    const wy = wrapAngle(yaw);
+    stepMove(p, { f, s, j: j === 1, yaw: wy }, p.room.map);
+    p.yaw = wy;
     p.pitch = clamp(pitch, -1.55, 1.55);
   }
 }

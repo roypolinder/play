@@ -25,14 +25,16 @@ export class Connection {
     const ws = new WebSocket(url);
     this.ws = ws;
     this.opened = false;
-    ws.onopen = () => { ws.send(JSON.stringify(join)); };
+    ws.onopen = () => { if (this.ws === ws) ws.send(JSON.stringify(join)); };
     ws.onmessage = (e: MessageEvent<string>) => {
+      if (this.ws !== ws) return;
       let msg: ServerMsg;
       try { msg = JSON.parse(e.data) as ServerMsg; } catch { return; }
       if (msg.t === 'welcome') this.opened = true;
       this.handlers.get(msg.t)?.forEach((h) => h(msg as never));
     };
     ws.onclose = () => {
+      if (this.ws !== ws) return; // a newer socket replaced this one, or we closed on purpose
       const was = this.opened;
       this.opened = false;
       this.ws = null;
@@ -44,5 +46,6 @@ export class Connection {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  close(): void { this.opened = false; this.ws?.close(); }
+  /** Intentional close: no close handlers fire (so no bogus 'could not connect' error). */
+  close(): void { const ws = this.ws; this.opened = false; this.ws = null; ws?.close(); }
 }

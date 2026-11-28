@@ -67,3 +67,11 @@ describe('fuzz', () => {
     expect(ctx.server.game.rooms.rooms.size).toBe(0); // all rooms cleaned up
   }, 60000);
 });
+
+describe('hostile input regressions', () => {
+  it('NUL byte in URL gets 400, server stays up', async () => {
+    const r = await fetch(`http://127.0.0.1:${ctx.port}/%00`);
+    expect(r.status).toBe(400);
+    expect((await fetch(`http://127.0.0.1:${ctx.port}/healthz`)).status).toBe(200);
+  });
+});

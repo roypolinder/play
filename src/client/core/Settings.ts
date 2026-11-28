@@ -20,7 +20,8 @@ export class Settings {
   readonly firstRun: boolean;
 
   constructor() {
-    const raw = localStorage.getItem(KEY);
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(KEY); } catch { /* storage blocked */ }
     this.firstRun = raw === null;
     let saved: Partial<SettingsData> = {};
     try { saved = raw ? (JSON.parse(raw) as Partial<SettingsData>) : {}; } catch { /* ignore corrupt data */ }
@@ -29,7 +30,7 @@ export class Settings {
 
   set<K extends keyof SettingsData>(key: K, value: SettingsData[K]): void {
     this.data[key] = value;
-    localStorage.setItem(KEY, JSON.stringify(this.data));
+    try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* storage blocked */ }
     this.changes.emit(key, value);
   }
 }

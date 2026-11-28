@@ -33,7 +33,7 @@ export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
   applyLoadout(p);
   const enemies = [...room.players.values()].filter((q) => q.team !== p.team && q.alive);
   const best = room.map.spawns.map((s) => {
-    let d = Infinity;
+    let d = 1e6; // no enemies alive: all spawns equal, so the random term decides
     for (const q of enemies) d = Math.min(d, Math.hypot(q.x - s.x, q.z - s.z));
     return { s, d: d + Math.random() * 6 };
   }).sort((a, b) => b.d - a.d)[0]!.s;

@@ -11,6 +11,7 @@ export function throwGrenade(room: Room, p: Player, yaw: number, pitch: number, 
   if (!p.alive || room.state !== 'play' || p.grenades <= 0 || now < p.nextGren) return;
   p.grenades--;
   p.nextGren = now + 1000;
+  p.protectUntil = 0;
   const [dx, dy, dz] = lookDir(yaw, clamp(pitch, -1.4, 1.4) + 0.12);
   const g: ServerGrenade = {
     id: room.nextGrenadeId++, owner: p.id, team: p.team, born: now,

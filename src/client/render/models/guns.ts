@@ -3,7 +3,48 @@ import type { AttachmentId } from '@shared/attachments';
 import type { WeaponId } from '@shared/weapons';
 import { box, cyl, mats } from './materials';
 
-export interface GunModel { group: THREE.Group; muzzle: THREE.Object3D; id: WeaponId }
+export interface GunModel {
+  group: THREE.Group;
+  muzzle: THREE.Object3D;
+  id: WeaponId;
+  /** Point in gun space that should sit at the screen centre while aiming (the red dot, or the iron sight). */
+  aim: THREE.Vector3;
+}
+
+let glowTex: THREE.CanvasTexture | null = null;
+function glowTexture(): THREE.CanvasTexture {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,70,70,1)'); grad.addColorStop(0.25, 'rgba(255,40,40,.85)');
+  grad.addColorStop(0.6, 'rgba(255,30,30,.25)'); grad.addColorStop(1, 'rgba(255,30,30,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+
+/** A red dot sight you actually look through: hollow frame, faint glass and a glowing dot at the window centre. */
+function addRedDotSight(g: THREE.Group, y: number, z: number): THREE.Vector3 {
+  const cy = y + 0.03;
+  g.add(box(0.04, 0.014, 0.075, mats.dark, 0, y + 0.005, z));            // base on the rail
+  g.add(box(0.005, 0.05, 0.06, mats.dark, -0.0195, cy, z));             // left post
+  g.add(box(0.005, 0.05, 0.06, mats.dark, 0.0195, cy, z));              // right post
+  g.add(box(0.045, 0.006, 0.06, mats.dark, 0, y + 0.058, z));           // top bar
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.034, 0.04), mats.sightGlass);
+  glass.position.set(0, cy, z + 0.01);
+  g.add(glass);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 6), mats.redDot);
+  dot.position.set(0, cy, z + 0.004);
+  g.add(dot);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+  halo.scale.setScalar(0.03);
+  halo.position.set(0, cy, z + 0.006);
+  g.add(halo);
+  return new THREE.Vector3(0, cy, z + 0.004);
+}
 
 interface Build { muzzleZ: number; muzzleY: number; sight: { z: number; y: number } | null; foregripZ: number | null }
 type Builder = (g: THREE.Group, a: Set<AttachmentId>) => Build;
@@ -93,15 +134,14 @@ export function buildGun(id: WeaponId, attachments: readonly AttachmentId[] = []
   const b = BUILDERS[id](g, a);
   let mz = b.muzzleZ;
 
-  if (a.has('reddot') && b.sight) {
-    g.add(box(0.04, 0.045, 0.07, mats.dark, 0, b.sight.y, b.sight.z));
-    g.add(box(0.012, 0.012, 0.004, mats.redDot, 0, b.sight.y + 0.012, b.sight.z + 0.036));
-  }
+  // aim point: the red dot if fitted, otherwise the iron sight on top of the gun
+  let aim = new THREE.Vector3(0, b.sight ? b.sight.y + 0.02 : 0.07, b.sight ? b.sight.z : -0.3);
+  if (a.has('reddot') && b.sight) aim = addRedDotSight(g, b.sight.y, b.sight.z);
   if (a.has('foregrip') && b.foregripZ !== null) g.add(box(0.03, 0.09, 0.035, mats.dark, 0, -0.065, b.foregripZ));
   if (a.has('suppressor')) { g.add(cyl(0.026, 0.2, mats.dark, 0, b.muzzleY, mz - 0.1)); mz -= 0.2; }
 
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, b.muzzleY, mz);
   g.add(muzzle);
-  return { group: g, muzzle, id };
+  return { group: g, muzzle, id, aim };
 }

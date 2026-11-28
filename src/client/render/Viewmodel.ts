@@ -77,18 +77,24 @@ export class Viewmodel {
     this.switchT = Math.min(1, this.switchT + dt * 4);
     if (this.reloadT >= 0) { this.reloadT += dt / this.reloadDur; if (this.reloadT >= 1) this.reloadT = -1; }
 
-    const bobX = Math.sin(this.bob) * 0.012 * this.bobAmt;
-    const bobY = Math.abs(Math.cos(this.bob)) * 0.014 * this.bobAmt;
+    const ease = this.zoom * this.zoom * (3 - 2 * this.zoom); // smoothstep: eases in and out of the sight picture
+    const bobScale = 1 - ease;
+    const bobX = Math.sin(this.bob) * 0.012 * this.bobAmt * bobScale;
+    const bobY = Math.abs(Math.cos(this.bob)) * 0.014 * this.bobAmt * bobScale;
     const sw = 1 - Math.pow(this.switchT, 0.6);
     let rx = this.recoil * 0.05, rz = 0;
     let px = 0.17 + bobX, py = -0.2 + bobY - sw * 0.3, pz = -0.34 + this.recoil * 0.05;
     if (this.reloadT >= 0) { const k = Math.sin(this.reloadT * Math.PI); py -= k * 0.22; rx -= k * 0.7; rz += k * 0.35; }
-    px += (0 - px) * this.zoom;
-    py += (-0.115 - py) * this.zoom;
+    // aim-down-sights: slide the viewmodel so the gun's own sight (red dot / iron sight) ends up exactly at screen centre
+    const gun = this.guns[this.slot];
+    const SCALE = this.root.scale.x, EYE_RELIEF = 0.3;
+    const ax = gun ? -gun.aim.x * SCALE : 0, ay = gun ? -gun.aim.y * SCALE : -0.115, az = gun ? -EYE_RELIEF - gun.aim.z * SCALE : -0.34;
+    px += (ax - px) * ease;
+    py += (ay - py) * ease;
+    pz += (az - pz) * ease;
     this.root.position.set(px, py, pz);
     this.root.rotation.set(rx, 0, rz);
 
-    const gun = this.guns[this.slot];
     if (this.flashT > 0 && gun && !gun.group.userData.silenced) {
       this.flashT -= dt;
       this.flashMesh.position.set(gun.muzzle.position.x, gun.muzzle.position.y, gun.muzzle.position.z - 0.05);

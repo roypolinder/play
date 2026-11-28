@@ -30,6 +30,7 @@ export class Chat {
     while (this.log.children.length > 7) this.log.firstElementChild?.remove();
   }
 
+  /** Shoot-proof the pistol-whip: close the box when the session ends so `typing` can't stay stuck. */
   private open(): void {
     this.input.typing = true;
     this.input.clearHeld();
@@ -44,5 +45,5 @@ export class Chat {
     this.box.blur();
   }
 
-  clear(): void { this.log.innerHTML = ''; }
+  clear(): void { this.log.innerHTML = ''; this.close(); }
 }

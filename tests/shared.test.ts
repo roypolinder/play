@@ -127,3 +127,12 @@ describe('loadouts', () => {
     for (const c of DEFAULT_CLASSES) expect(sanitizeLoadout(c)).toEqual(c);
   });
 });
+
+import { wrapAngle as _wrap } from '@shared/math';
+describe('wrapAngle', () => {
+  it('is O(1) and finite for huge/odd input', () => {
+    expect(Math.abs(_wrap(1e300))).toBeLessThanOrEqual(Math.PI + 1e-9);
+    expect(_wrap(NaN)).toBe(0);
+    expect(Math.abs(_wrap(3 * Math.PI))).toBeCloseTo(Math.PI, 6);
+  });
+});

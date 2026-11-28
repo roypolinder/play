@@ -14,6 +14,7 @@ export const mats = {
   sleeve: M(0x3b4a3a, { metalness: 0.05 }),
   visor: new THREE.MeshBasicMaterial({ color: 0x40e0ff }),
   redDot: new THREE.MeshBasicMaterial({ color: 0xff2a2a }),
+  sightGlass: new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }),
   flash: new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.95 }),
 };
 export const standard = M;

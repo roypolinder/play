@@ -1,4 +1,5 @@
 import type { RoomInfo } from '@shared/api';
+import { store } from '../core/storage';
 import { MAPS, MAP_IDS, isMapChoice, type MapChoice } from '@shared/maps';
 import { THEMES } from '../render/themes';
 import { $, el } from './dom';
@@ -13,7 +14,7 @@ export class MapPicker {
   private listeners: ((c: MapChoice) => void)[] = [];
 
   constructor() {
-    const saved = localStorage.getItem(KEY);
+    const saved = store.get(KEY);
     this.choice = isMapChoice(saved) ? saved : 'rotate';
     this.render();
   }
@@ -37,7 +38,7 @@ export class MapPicker {
   private select(c: MapChoice): void {
     if (this.locked) return;
     this.choice = c;
-    localStorage.setItem(KEY, c);
+    store.set(KEY, c);
     this.render();
     for (const fn of this.listeners) fn(c);
   }

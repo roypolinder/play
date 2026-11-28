@@ -1,4 +1,5 @@
 import { ATTACHMENTS, type AttachmentId } from '@shared/attachments';
+import { store } from '../core/storage';
 import { LETHALS, type LethalId } from '@shared/equipment';
 import { cloneLoadout, DEFAULT_CLASSES, effectiveStats, sanitizeLoadout, type Loadout } from '@shared/loadout';
 import { PERK_TIERS } from '@shared/perks';
@@ -19,11 +20,11 @@ export class ClassEditor {
   constructor(private readonly root: HTMLElement) {
     let loaded: Loadout[] | null = null;
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as unknown;
+      const raw = JSON.parse(store.get(KEY) ?? 'null') as unknown;
       if (Array.isArray(raw) && raw.length === SLOTS) loaded = raw.map(sanitizeLoadout);
     } catch { /* fall back to defaults */ }
     this.classes = loaded ?? DEFAULT_CLASSES.map(cloneLoadout);
-    this.sel = Math.min(SLOTS - 1, Math.max(0, Number(localStorage.getItem(SEL_KEY)) || 0));
+    this.sel = Math.min(SLOTS - 1, Math.max(0, Number(store.get(SEL_KEY)) || 0));
     this.render();
   }
 
@@ -31,8 +32,8 @@ export class ClassEditor {
   onChange(fn: (l: Loadout, index: number) => void): void { this.listeners.push(fn); }
 
   private save(): void {
-    localStorage.setItem(KEY, JSON.stringify(this.classes));
-    localStorage.setItem(SEL_KEY, String(this.sel));
+    store.set(KEY, JSON.stringify(this.classes));
+    store.set(SEL_KEY, String(this.sel));
   }
   private notify(): void { for (const fn of this.listeners) fn(this.active, this.sel); }
   private commit(): void {

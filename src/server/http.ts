@@ -50,6 +50,7 @@ export function createHttpServer(distDir: string, api: HttpApi): http.Server {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(api.roomInfo(m[1] as string)));
       return;
     }
+    if (urlPath.includes('\0')) { res.writeHead(400).end(); return; }
     if (urlPath === '/') urlPath = '/index.html';
     const file = path.resolve(root, '.' + urlPath);
     if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
@@ -60,7 +61,9 @@ export function createHttpServer(distDir: string, api: HttpApi): http.Server {
       const cache = urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
       res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': cache });
       if (req.method === 'HEAD') { res.end(); return; }
-      fs.createReadStream(file).pipe(res);
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+      stream.pipe(res);
     });
   });
   server.headersTimeout = 10000;
