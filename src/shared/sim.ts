@@ -1,9 +1,9 @@
 /** Deterministic movement, ray and grenade physics. Runs identically on client (prediction) and server. */
 import type { MapBox, MapDef } from './maps/types';
-import { DT, PLAYER } from './constants';
+import { CROUCH_SPEED, DT, LEAN, PLAYER, STANCE } from './constants';
 
-export interface MoveState { x: number; y: number; z: number; vx: number; vy: number; vz: number; og: boolean; spd: number }
-export interface MoveCmd { f: number; s: number; j: boolean; yaw: number }
+export interface MoveState { x: number; y: number; z: number; vx: number; vy: number; vz: number; og: boolean; spd: number; cr: boolean; ln: number }
+export interface MoveCmd { f: number; s: number; j: boolean; yaw: number; /** crouch held */ c?: boolean; /** lean -1 (left) .. 1 (right) */ l?: number }
 export interface GrenadeState { x: number; y: number; z: number; vx: number; vy: number; vz: number }
 
 const SPEED = 6.2;
@@ -13,11 +13,13 @@ const GRAVITY = 24;
 const JUMP = 8.6;
 const EPS = 1e-4;
 
-export const newMoveState = (x = 0, y = 0, z = 0): MoveState => ({ x, y, z, vx: 0, vy: 0, vz: 0, og: false, spd: 1 });
+export const newMoveState = (x = 0, y = 0, z = 0): MoveState => ({ x, y, z, vx: 0, vy: 0, vz: 0, og: false, spd: 1, cr: false, ln: 0 });
+
+export const heightOf = (crouched: boolean): number => (crouched ? STANCE.crouch.h : STANCE.stand.h);
 
 function overlaps(s: MoveState, b: MapBox): boolean {
   const r = PLAYER.r;
-  return s.x + r > b.x0 && s.x - r < b.x1 && s.y + PLAYER.h > b.y0 && s.y < b.y1 && s.z + r > b.z0 && s.z - r < b.z1;
+  return s.x + r > b.x0 && s.x - r < b.x1 && s.y + heightOf(s.cr) > b.y0 && s.y < b.y1 && s.z + r > b.z0 && s.z - r < b.z1;
 }
 
 function approach(v: number, target: number, amount: number): number {
@@ -26,17 +28,24 @@ function approach(v: number, target: number, amount: number): number {
 
 /** Advance one fixed step (DT). Mutates `s`. */
 export function stepMove(s: MoveState, cmd: MoveCmd, map: MapDef): void {
+  // stance: crouching is instant; standing up needs headroom
+  if (cmd.c) s.cr = true;
+  else if (s.cr) {
+    s.cr = false;
+    if (map.boxes.some((b) => overlaps(s, b))) s.cr = true;
+  }
+  s.ln = cmd.l === undefined ? 0 : cmd.l > 0.5 ? 1 : cmd.l < -0.5 ? -1 : 0;
   const sin = Math.sin(cmd.yaw), cos = Math.cos(cmd.yaw);
   let wx = -sin * cmd.f + cos * cmd.s;
   let wz = -cos * cmd.f - sin * cmd.s;
   const len = Math.hypot(wx, wz);
   if (len > 1) { wx /= len; wz /= len; }
   const acc = (s.og ? ACC_GROUND : ACC_AIR) * DT;
-  const sp = SPEED * (s.spd || 1);
+  const sp = SPEED * (s.spd || 1) * (s.cr ? CROUCH_SPEED : 1);
   s.vx = approach(s.vx, wx * sp, acc);
   s.vz = approach(s.vz, wz * sp, acc);
 
-  if (cmd.j && s.og) { s.vy = JUMP; s.og = false; }
+  if (cmd.j && s.og && !s.cr) { s.vy = JUMP; s.og = false; }
   s.vy -= GRAVITY * DT;
 
   const r = PLAYER.r;
@@ -58,7 +67,7 @@ export function stepMove(s: MoveState, cmd: MoveCmd, map: MapDef): void {
   s.og = false;
   for (const b of map.boxes) {
     if (overlaps(s, b)) {
-      if (s.vy <= 0) { s.y = b.y1; s.og = true; } else { s.y = b.y0 - PLAYER.h - EPS; }
+      if (s.vy <= 0) { s.y = b.y1; s.og = true; } else { s.y = b.y0 - heightOf(s.cr) - EPS; }
       s.vy = 0;
     }
   }
@@ -102,6 +111,16 @@ export function castMap(map: MapDef, ox: number, oy: number, oz: number, dx: num
     if (t >= 0 && t < best) best = t;
   }
   return best;
+}
+
+/** Where the eye is: stance height, shifted sideways when leaning (never into a wall). */
+export function eyePos(s: { x: number; y: number; z: number; cr: boolean; ln: number }, yaw: number, map: MapDef): [number, number, number] {
+  const ey = s.y + (s.cr ? STANCE.crouch.eye : STANCE.stand.eye);
+  if (!s.ln) return [s.x, ey, s.z];
+  const dx = Math.cos(yaw) * s.ln, dz = -Math.sin(yaw) * s.ln;
+  const room = castMap(map, s.x, ey, s.z, dx, 0, dz, LEAN.dist + 0.3) - 0.3;
+  const off = Math.max(0, Math.min(LEAN.dist, room));
+  return [s.x + dx * off, ey - 0.06, s.z + dz * off];
 }
 
 export function lookDir(yaw: number, pitch: number): [number, number, number] {

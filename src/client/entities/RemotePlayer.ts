@@ -53,6 +53,10 @@ export class RemotePlayer {
   alive = true;
   /** Not in the latest snapshot (the server hides enemies we can't see): don't draw. */
   culled = false;
+  crouched = false;
+  lean = 0;
+  private crouchAmt = 0;
+  private leanAmt = 0;
   pitch = 0;
   hp = MAX_HP;
   weapon: WeaponId = 'raider';
@@ -108,6 +112,10 @@ export class RemotePlayer {
     this.x = x; this.y = y; this.z = z; this.yaw = ry; this.pitch = rp;
 
     const m = this.model;
+    // stance pose: lower the body when crouched, tilt sideways when leaning
+    this.crouchAmt += ((this.crouched ? 1 : 0) - this.crouchAmt) * Math.min(1, dt * 14);
+    this.leanAmt += (this.lean - this.leanAmt) * Math.min(1, dt * 14);
+    m.root.scale.y = 1 - 0.36 * this.crouchAmt;
     m.root.position.set(x, y, z);
     m.root.rotation.y = ry;
     m.upper.rotation.x = rp * 0.8;
@@ -115,6 +123,7 @@ export class RemotePlayer {
     const sw = Math.sin(this.phase) * 0.9 * Math.min(1, this.speed / 5);
     m.legL.rotation.x = sw; m.legR.rotation.x = -sw;
     this.fall += ((this.alive ? 0 : 1) - this.fall) * Math.min(1, dt * 8);
+    m.upper.rotation.z = -this.leanAmt * 0.3;
     m.root.rotation.x = this.fall * (Math.PI / 2);
     m.root.position.y += this.fall * 0.15;
 

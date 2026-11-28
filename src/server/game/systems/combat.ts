@@ -1,6 +1,6 @@
 import type { Vec3 } from '@shared/protocol';
-import { HIT, PLAYER } from '@shared/constants';
-import { castMap, lookDir, rayAABB } from '@shared/sim';
+import { HIT, LEAN, STANCE } from '@shared/constants';
+import { castMap, eyePos, lookDir, rayAABB } from '@shared/sim';
 import { clamp, r2 } from '@shared/math';
 import { speedMult } from '@shared/loadout';
 import type { Player } from '../Player';
@@ -62,9 +62,9 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
   const spread = (ads ? w.adsSpread : w.hipSpread) + p.bloom + Math.min(speed, 6) * (ads ? 0.0004 : 0.001) + (p.og ? 0 : 0.01);
   p.bloom = Math.min(w.maxBloom, p.bloom + w.bloom);
 
-  const ox = p.x, oy = p.y + PLAYER.eye, oz = p.z;
+  const [ox, oy, oz] = eyePos(p, p.yaw, room.map);
   const rewindTo = now - Math.min(MAX_REWIND_MS, p.rtt / 2) - delay;
-  const targets: { q: Player; pos: { x: number; y: number; z: number } }[] = [];
+  const targets: { q: Player; pos: { x: number; y: number; z: number; cr: boolean; ln: number } }[] = [];
   for (const q of room.players.values()) {
     if (q === p || !q.alive || q.team === p.team || now < q.protectUntil) continue;
     targets.push({ q, pos: positionAt(q, rewindTo) });
@@ -80,8 +80,11 @@ export function shoot(room: Room, p: Player, msg: ShootInput, now: number): void
     let hit: Player | null = null;
     let head = false;
     for (const { q, pos } of targets) {
-      const tb = rayAABB(ox, oy, oz, dx, dy, dz, pos.x - HIT.bodyHW, pos.y, pos.z - HIT.bodyHW, pos.x + HIT.bodyHW, pos.y + HIT.bodyH, pos.z + HIT.bodyHW);
-      const th = rayAABB(ox, oy, oz, dx, dy, dz, pos.x - HIT.headHW, pos.y + HIT.bodyH, pos.z - HIT.headHW, pos.x + HIT.headHW, pos.y + HIT.headTop, pos.z + HIT.headHW);
+      // the hitbox follows the stance: lower when crouched, shifted sideways when leaning
+      const st = pos.cr ? STANCE.crouch : STANCE.stand;
+      const bx = pos.x + Math.cos(q.yaw) * pos.ln * LEAN.body, bz = pos.z - Math.sin(q.yaw) * pos.ln * LEAN.body;
+      const tb = rayAABB(ox, oy, oz, dx, dy, dz, bx - HIT.bodyHW, pos.y, bz - HIT.bodyHW, bx + HIT.bodyHW, pos.y + st.body, bz + HIT.bodyHW);
+      const th = rayAABB(ox, oy, oz, dx, dy, dz, bx - HIT.headHW, pos.y + st.body, bz - HIT.headHW, bx + HIT.headHW, pos.y + st.head, bz + HIT.headHW);
       let tq = -1, isHead = false;
       if (tb >= 0 && (th < 0 || tb <= th)) tq = tb;
       else if (th >= 0) { tq = th; isHead = true; }

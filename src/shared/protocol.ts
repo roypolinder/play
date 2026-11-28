@@ -7,16 +7,16 @@ import type { TeamId } from './teams';
 import type { WeaponId } from './weapons';
 
 export type Vec3 = [number, number, number];
-/** [seq, forward(-1..1, analog), strafe(-1..1, analog), jump(0|1), yaw, pitch] */
-export type CmdTuple = [number, number, number, 0 | 1, number, number];
-/** [id, x, y, z, yaw, pitch, hp(0=dead), weapon, onGround, protected, team, ghost, silenced] */
-export type PlayerSnap = [number, number, number, number, number, number, number, WeaponId, 0 | 1, 0 | 1, TeamId, 0 | 1, 0 | 1];
+/** [seq, forward(-1..1, analog), strafe(-1..1, analog), jump(0|1), yaw, pitch, crouch(0|1), lean(-1|0|1)] */
+export type CmdTuple = [number, number, number, 0 | 1, number, number, (0 | 1)?, (-1 | 0 | 1)?];
+/** [id, x, y, z, yaw, pitch, hp(0=dead), weapon, onGround, protected, team, ghost, silenced, crouched, lean] */
+export type PlayerSnap = [number, number, number, number, number, number, number, WeaponId, 0 | 1, 0 | 1, TeamId, 0 | 1, 0 | 1, 0 | 1, -1 | 0 | 1];
 /** [id, name, kills, deaths, ping, team] */
 export type BoardRow = [number, string, number, number, number, TeamId];
 
 export interface MeState {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; og: 0 | 1;
-  hp: number; a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1;
+  crh: 0 | 1; ln: -1 | 0 | 1; hp: number; a: number; rs: number; g: number; rl: 0 | 1; sl: 0 | 1;
   /** ms of UAV left for your team (0 when none or jammed). */
   uav: number;
   /** ms your minimap stays jammed by an enemy Counter-UAV. */

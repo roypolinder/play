@@ -67,7 +67,7 @@ describe('gameplay', () => {
   it('matches client prediction to server movement', async () => {
     const a = (await bot('Alice', 'move', { map: 'warehouse' }))!;
     await sleep(100);
-    const pred = { ...a.me!, og: !!a.me!.og, spd: a.spd };
+    const pred = { ...a.me!, og: !!a.me!.og, spd: a.spd, cr: false };
     const map = a.map;
     const cmds: CmdTuple[] = [];
     for (let i = 0; i < 30; i++) { cmds.push([++a.seq, 1, 0, 0, 0.3, 0]); stepMove(pred, { f: 1, s: 0, j: false, yaw: 0.3 }, map); }

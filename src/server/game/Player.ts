@@ -8,12 +8,14 @@ import type { WeaponDef } from '@shared/weapons';
 import type { Session } from '../net/session';
 import type { Room } from './Room';
 
-export interface HistEntry { t: number; x: number; y: number; z: number }
+export interface HistEntry { t: number; x: number; y: number; z: number; cr: boolean; ln: number }
 
 export class Player implements MoveState {
   // movement (authoritative)
   x = 0; y = 0; z = 0; vx = 0; vy = 0; vz = 0; og = true; spd = 1;
   yaw = 0; pitch = 0;
+  /** Stance from the last command: crouched, lean (-1 left .. 1 right). */
+  cr = false; ln = 0;
 
   // life
   hp = MAX_HP; maxHp = MAX_HP; alive = false;

@@ -31,6 +31,8 @@ export class Input {
   /** Analog stick (touch): forward/back and strafe, -1..1. */
   touchMove = { f: 0, s: 0 };
   touchJump = false;
+  /** Touch crouch button (toggle). */
+  touchCrouch = false;
   private dx = 0;
   private dy = 0;
 
@@ -83,7 +85,7 @@ export class Input {
 
   private releaseAll(): void {
     this.keys.clear(); this.fireHeld = false; this.adsHeld = false;
-    this.touchMove.f = this.touchMove.s = 0; this.touchJump = false;
+    this.touchMove.f = this.touchMove.s = 0; this.touchJump = false; this.touchCrouch = false;
   }
 
   /** Desktop: capture the mouse. Touch: start "playing" (shows the on-screen controls). */
@@ -110,6 +112,10 @@ export class Input {
     if (!this.active) return 0;
     return this.touchMode ? this.touchMove.s : (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
   }
+  /** Crouch: hold C (or the touch toggle). */
+  get crouch(): boolean { return this.active && (this.touchMode ? this.touchCrouch : this.keys.has('KeyC')); }
+  /** Lean: hold Q (left) / E (right). */
+  get lean(): -1 | 0 | 1 { return !this.active ? 0 : ((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0)) as -1 | 0 | 1; }
   get jump(): boolean { return this.active && (this.touchMode ? this.touchJump : this.keys.has('Space')); }
 
   /** Look input in pixels (mouse movement or touch drag). */

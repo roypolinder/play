@@ -114,6 +114,7 @@ export class TouchControls {
       i.adsHeld = !i.adsHeld;
       this.adsBtn.classList.toggle('on', i.adsHeld);
     });
+    this.button('crouch', 'CRCH', () => { i.touchCrouch = !i.touchCrouch; });
     this.button('jump', 'JUMP', () => { i.touchJump = true; }, () => { i.touchJump = false; });
     this.button('reload', 'R', () => i.events.emit('reload', undefined));
     this.button('gren', 'G', () => i.events.emit('grenade', undefined));

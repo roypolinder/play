@@ -31,7 +31,7 @@ const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 function canSee(room: Room, from: Player, to: Player): boolean {
   const ox = from.x, oy = from.y + PLAYER.eye, oz = from.z;
-  const tx = to.x, ty = to.y + 1.2, tz = to.z;
+  const tx = to.x, ty = to.y + (to.cr ? 0.8 : 1.2), tz = to.z;
   const dx = tx - ox, dy = ty - oy, dz = tz - oz;
   const dist = Math.hypot(dx, dy, dz);
   if (dist > SIGHT) return false;

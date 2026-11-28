@@ -22,10 +22,10 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       const c: CmdTuple[] = [];
       for (const x of o.c.slice(0, 16)) {
         if (!Array.isArray(x) || x.length < 6) continue;
-        const [seq, f, s, j, yaw, pitch] = x as unknown[];
+        const [seq, f, s, j, yaw, pitch, cr, ln] = x as unknown[];
         if (!Number.isInteger(seq) || !isNum(f) || !isNum(s) || !isBit(j) || !isNum(yaw) || !isNum(pitch)) continue;
         // analog stick input is allowed; magnitude is clamped (and the sim normalises diagonals)
-        c.push([seq as number, Math.round(Math.max(-1, Math.min(1, f)) * 100) / 100, Math.round(Math.max(-1, Math.min(1, s)) * 100) / 100, bit(j), yaw, pitch]);
+        c.push([seq as number, Math.round(Math.max(-1, Math.min(1, f)) * 100) / 100, Math.round(Math.max(-1, Math.min(1, s)) * 100) / 100, bit(j), yaw, pitch, isBit(cr) ? bit(cr) : 0, ln === -1 || ln === 1 ? ln : 0]);
       }
       return { t: 'c', c };
     }

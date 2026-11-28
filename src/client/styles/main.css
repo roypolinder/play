@@ -250,3 +250,5 @@ body.touch #acct input{width:100px}
 #flagbar span.mine{border-color:#4aa8ff;color:#4aa8ff}
 #flagbar span.theirs{border-color:#ff5a4a;color:#ff5a4a}
 #flagbar span.cap{animation:pulse .5s infinite alternate}
+
+.tbtn.crouch{right:118px;bottom:196px;width:52px;height:52px;font-size:12px}

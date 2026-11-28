@@ -155,3 +155,50 @@ describe('domination flags', () => {
     });
   }
 });
+
+import { eyePos, heightOf } from '@shared/sim';
+import { STANCE, CROUCH_SPEED, LEAN } from '@shared/constants';
+describe('crouch and lean', () => {
+  const open = MAPS.warehouse;
+  const run = (cmd: { f: number; s: number; j: boolean; yaw: number; c?: boolean; l?: number }, n: number) => {
+    const s = newMoveState(0, 0, 36);
+    s.og = true;
+    for (let i = 0; i < n; i++) stepMove(s, cmd, open);
+    return s;
+  };
+  it('crouching is slower, lower, and cannot jump', () => {
+    const stand = run({ f: 1, s: 0, j: false, yaw: 0 }, 60);
+    const crouch = run({ f: 1, s: 0, j: false, yaw: 0, c: true }, 60);
+    const d = (s: ReturnType<typeof run>) => Math.abs(s.z - 36);
+    expect(d(crouch)).toBeLessThan(d(stand) * (CROUCH_SPEED + 0.15));
+    expect(crouch.cr).toBe(true);
+    expect(heightOf(crouch.cr)).toBe(STANCE.crouch.h);
+    const jump = run({ f: 0, s: 0, j: true, yaw: 0, c: true }, 5);
+    expect(jump.y).toBe(0);
+    expect(run({ f: 0, s: 0, j: true, yaw: 0 }, 5).y).toBeGreaterThan(0);
+  });
+  it('cannot stand up under low cover, can once clear', () => {
+    const sp = open.spawns[0]!;
+    const low: MapDef = { ...open, boxes: [...open.boxes, { x0: sp.x - 2, x1: sp.x + 2, y0: 1.3, y1: 2, z0: sp.z - 2, z1: sp.z + 2 }] } as MapDef;
+    const s = newMoveState(sp.x, 0, sp.z); s.og = true;
+    stepMove(s, { f: 0, s: 0, j: false, yaw: 0, c: true }, low);
+    stepMove(s, { f: 0, s: 0, j: false, yaw: 0, c: false }, low);
+    expect(s.cr).toBe(true); // 1.3 m ceiling: still crouched
+    s.x = sp.x + 4;
+    stepMove(s, { f: 0, s: 0, j: false, yaw: 0, c: false }, low);
+    expect(s.cr).toBe(false);
+  });
+  it('lean moves the eye sideways and is stopped by walls', () => {
+    const sp = open.spawns[0]!;
+    const s = newMoveState(sp.x, 0, sp.z);
+    const c = eyePos(s, 0, open);
+    const r = eyePos({ ...s, ln: 1 }, 0, open); // yaw 0: right = +x
+    expect(r[0] - c[0]).toBeCloseTo(LEAN.dist, 2);
+    const l = eyePos({ ...s, ln: -1 }, 0, open);
+    expect(l[0] - c[0]).toBeCloseTo(-LEAN.dist, 2);
+    const wall: MapDef = { ...open, boxes: [{ x0: sp.x + 0.45, x1: sp.x + 3, y0: 0, y1: 4, z0: sp.z - 3, z1: sp.z + 3 }] } as MapDef;
+    const blocked = eyePos({ ...s, ln: 1 }, 0, wall);
+    expect(blocked[0] - sp.x).toBeLessThan(0.2); // wall at 0.45 with margin: barely moves
+    expect(eyePos({ ...s, cr: true }, 0, open)[1]).toBe(STANCE.crouch.eye);
+  });
+});

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER } from '@shared/constants';
-import { castMap, lookDir } from '@shared/sim';
+import { castMap, eyePos, lookDir } from '@shared/sim';
 import type { MeState } from '@shared/protocol';
 import type { Sound } from '../audio/Sound';
 import type { Connection } from '../net/Connection';
@@ -117,7 +116,8 @@ export class WeaponSystem {
     this.sound.shot(w.id, 0.9, 0, w.silent);
 
     // local tracers + impacts against the map (players are resolved by the server)
-    const eye = new THREE.Vector3(l.move.x, l.move.y + PLAYER.eye, l.move.z);
+    const [ex, ey, ez] = eyePos(l.move, l.yaw, this.arena.map);
+    const eye = new THREE.Vector3(ex, ey, ez);
     const dir = lookDir(yaw, pitch);
     const spreadHint = ads ? w.adsSpread : w.hipSpread;
     const from = eye.clone().add(new THREE.Vector3(dir[0] * 0.6, dir[1] * 0.6 - 0.12, dir[2] * 0.6))

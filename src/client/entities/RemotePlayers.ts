@@ -18,7 +18,7 @@ export class RemotePlayers {
 
   applySnapshot(list: PlayerSnap[], serverTime: number, myId: number): void {
     const present = new Set<number>();
-    for (const [id, x, y, z, yaw, pitch, hp, wid, , , team, ghost, sil] of list) {
+    for (const [id, x, y, z, yaw, pitch, hp, wid, , , team, ghost, sil, cr, ln] of list) {
       if (id === myId) continue;
       present.add(id);
       let r = this.byId.get(id);
@@ -33,6 +33,8 @@ export class RemotePlayers {
       r.hp = hp;
       r.ghost = ghost === 1;
       r.silenced = sil === 1;
+      r.crouched = cr === 1;
+      r.lean = ln ?? 0;
       r.weapon = wid;
       r.model.setWeapon(wid);
       if (!r.alive) r.hold(serverTime);

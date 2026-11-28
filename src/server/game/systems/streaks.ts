@@ -1,8 +1,7 @@
 /** Killstreak rewards: awarding on kills, and executing them (UAV, Counter-UAV, Resupply, Airstrike). */
-import { PLAYER } from '@shared/constants';
 import { LETHALS } from '@shared/equipment';
 import { r2 } from '@shared/math';
-import { castMap, lookDir } from '@shared/sim';
+import { castMap, eyePos, lookDir } from '@shared/sim';
 import { AIRSTRIKE, COUNTER_UAV, STREAKS, UAV, type StreakId } from '@shared/streaks';
 import type { TeamId } from '@shared/teams';
 import type { Player } from '../Player';
@@ -54,7 +53,7 @@ export function useStreak(room: Room, p: Player, yaw: number, pitch: number, now
 
   // target = where the player is looking (floor or wall hit), clamped to the arena
   const [dx, dy, dz] = lookDir(yaw, Math.max(-1.4, Math.min(1.4, pitch)));
-  const ex = p.x, ey = p.y + PLAYER.eye, ez = p.z;
+  const [ex, ey, ez] = eyePos(p, p.yaw, room.map);
   const t = castMap(room.map, ex, ey, ez, dx, dy, dz, AIRSTRIKE.range);
   const lim = room.map.half - 2;
   const tx = Math.max(-lim, Math.min(lim, ex + dx * t));

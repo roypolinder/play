@@ -1,5 +1,5 @@
 import { GRENADE } from '@shared/equipment';
-import { PLAYER } from '@shared/constants';
+import { STANCE } from '@shared/constants';
 import { castMap, lookDir, stepGrenade } from '@shared/sim';
 import { clamp, r2 } from '@shared/math';
 import type { TeamId } from '@shared/teams';
@@ -15,7 +15,7 @@ export function throwGrenade(room: Room, p: Player, yaw: number, pitch: number, 
   const [dx, dy, dz] = lookDir(yaw, clamp(pitch, -1.4, 1.4) + 0.12);
   const g: ServerGrenade = {
     id: room.nextGrenadeId++, owner: p.id, team: p.team, born: now,
-    x: p.x + dx * 0.5, y: p.y + PLAYER.eye + dy * 0.5 - 0.1, z: p.z + dz * 0.5,
+    x: p.x + dx * 0.5, y: p.y + (p.cr ? STANCE.crouch.eye : STANCE.stand.eye) + dy * 0.5 - 0.1, z: p.z + dz * 0.5,
     vx: dx * GRENADE.speed + p.vx * 0.5, vy: dy * GRENADE.speed + 2, vz: dz * GRENADE.speed + p.vz * 0.5,
   };
   room.grenades.push(g);

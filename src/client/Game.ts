@@ -33,6 +33,8 @@ import { ClassEditor } from './ui/ClassEditor';
 import { MapPicker } from './ui/MapPicker';
 import { fetchRoomInfo } from './net/roomInfo';
 import { Account } from './net/Account';
+import { STANCE, LEAN } from '@shared/constants';
+import { eyePos } from '@shared/sim';
 import { MAX_LEVEL } from '@shared/progression';
 import type { JoinMode } from './ui/Lobby';
 import { AccountPanel } from './ui/AccountPanel';
@@ -384,7 +386,7 @@ export class Game {
   /** Fixed 60 Hz: client-side prediction. Commands are batched and sent once per rendered frame. */
   private fixed(): void {
     if (!this.net.connected || !this.local.alive) return;
-    const { cmd, jumped } = this.local.stepFixed(this.input.forward, this.input.strafe, this.input.jump);
+    const { cmd, jumped } = this.local.stepFixed(this.input.forward, this.input.strafe, this.input.jump, this.input.crouch, this.input.lean);
     if (jumped) this.sound.jump();
     this.cmdBatch.push(cmd);
   }
@@ -437,8 +439,14 @@ export class Game {
       local.smooth(dt);
       if (killer && !killer.culled && killer.alive) {
         killer.model.root.visible = false;
-        this.camera.firstPerson(killer.x, killer.y + 1.62, killer.z, killer.yaw, killer.pitch, 0, dt);
-      } else this.camera.firstPerson(local.move.x + local.visual.x, ey + local.visual.y, local.move.z + local.visual.z, local.yaw, local.pitch, roll, dt);
+        this.camera.firstPerson(killer.x, killer.y + (killer.crouched ? STANCE.crouch.eye : STANCE.stand.eye), killer.z, killer.yaw, killer.pitch, 0, dt);
+      } else {
+        // lean: slide the eye sideways (never into a wall) and tilt the view
+        const full = eyePos({ ...local.move, ln: local.leanAmt >= 0 ? 1 : -1 }, local.yaw, this.arena.map);
+        const k = Math.abs(local.leanAmt);
+        const lx = (full[0] - local.move.x) * k, lz = (full[2] - local.move.z) * k;
+        this.camera.firstPerson(local.move.x + local.visual.x + lx, ey + local.visual.y + local.eyeH, local.move.z + local.visual.z + lz, local.yaw, local.pitch, roll + local.leanAmt * LEAN.roll, dt);
+      }
       this.camera.setFov(this.settings.data.fov / (1 + (w.zoom - 1) * this.weapons.zoom));
     } else this.camera.orbitMenu(dt, this.arena.map.half);
     this.world.sky.position.copy(this.camera.camera.position);

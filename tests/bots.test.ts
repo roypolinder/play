@@ -188,3 +188,34 @@ describe('domination', () => {
     expect(A.events.some((e) => e.t === 'flags')).toBe(true);
   }, 20000);
 });
+
+describe('stance over the network', () => {
+  it('crouch/lean reach the server, the snapshot and the hitbox', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Shooter', room: 'stance', map: 'warehouse', mode: { teamSize: 1, bots: false } }))!;
+    const B = (await connectBot(ctx.url, ctx.origin, { name: 'Ducker', room: 'stance' }))!;
+    await sleep(300);
+    const r = room('stance');
+    const a = r.players.get(A.id)!, b = r.players.get(B.id)!;
+    for (const p of [a, b]) { p.protectUntil = 0; p.loadout = { ...p.loadout, perks: ['lightweight', 'fasthands', 'tough'] }; }
+    const sp = r.map.spawns[0]!;
+    // clear 12 m line: shooter at spawn, target east of it
+    let placed = false;
+    for (let ang = 0; ang < 6.28 && !placed; ang += 0.2) {
+      const dx = Math.sin(ang), dz = Math.cos(ang);
+      if (castMap(r.map, sp.x, 1.2, sp.z, dx, 0, dz, 12.5) >= 12.5 && Math.abs(sp.x + dx * 12) < r.map.half - 2 && Math.abs(sp.z + dz * 12) < r.map.half - 2) {
+        Object.assign(a, { x: sp.x, z: sp.z, yaw: Math.atan2(-dx, -dz), pitch: 0 });
+        Object.assign(b, { x: sp.x + dx * 12, z: sp.z + dz * 12 });
+        placed = true;
+      }
+    }
+    expect(placed).toBe(true);
+    B.send({ t: 'c', c: [[++B.seq, 0, 0, 0, 0, 0, 1, 1]] }); // crouch + lean right
+    await sleep(200);
+    expect(b.cr).toBe(true);
+    expect(b.ln).toBe(1);
+    expect(B.me!.crh).toBe(1);
+    const mine = A.players.find((p) => p[0] === B.id)!;
+    expect(mine[13]).toBe(1);
+    expect(mine[14]).toBe(1);
+  }, 15000);
+});

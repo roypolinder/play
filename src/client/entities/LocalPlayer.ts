@@ -1,5 +1,5 @@
 import type { CmdTuple, MeState, ServerMsgOf } from '@shared/protocol';
-import { MAX_HP } from '@shared/constants';
+import { MAX_HP, STANCE } from '@shared/constants';
 import { LETHALS } from '@shared/equipment';
 import type { StreakId } from '@shared/streaks';
 import { clamp } from '@shared/math';
@@ -24,6 +24,9 @@ export class LocalPlayer {
   mag: [number, number] = [0, 0];
   res: [number, number] = [0, 0];
   grenades = 0;
+  /** Smoothed eye height above the feet, and smoothed lean (-1..1), for the camera. */
+  eyeH: number = STANCE.stand.eye;
+  leanAmt = 0;
   /** Kills without dying, and the manual streaks you are holding (both come from the server). */
   streakKills = 0;
   ready: StreakId[] = [];
@@ -79,14 +82,14 @@ export class LocalPlayer {
   }
 
   /** One fixed 60 Hz step of prediction. Returns the command to send to the server. */
-  stepFixed(f: number, s: number, j: boolean): { cmd: CmdTuple; jumped: boolean } {
+  stepFixed(f: number, s: number, j: boolean, c = false, l: -1 | 0 | 1 = 0): { cmd: CmdTuple; jumped: boolean } {
     const wasGround = this.move.og;
-    const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw };
+    const cmd: PendingCmd = { seq: ++this.seq, f, s, j, yaw: this.yaw, c, l };
     stepMove(this.move, cmd, this.arena.map);
     this.pending.push({ ...cmd });
     if (this.pending.length > 180) this.pending.splice(0, this.pending.length - 180);
     return {
-      cmd: [cmd.seq, f, s, j ? 1 : 0, Math.round(this.yaw * 1e4) / 1e4, Math.round(this.pitch * 1e4) / 1e4],
+      cmd: [cmd.seq, f, s, j ? 1 : 0, Math.round(this.yaw * 1e4) / 1e4, Math.round(this.pitch * 1e4) / 1e4, c ? 1 : 0, l],
       jumped: j && wasGround && !this.move.og,
     };
   }
@@ -96,7 +99,7 @@ export class LocalPlayer {
     this.pending = this.pending.filter((c) => c.seq > ack);
     if (!this.alive) return;
     const px = this.move.x, py = this.move.y, pz = this.move.z;
-    Object.assign(this.move, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og });
+    Object.assign(this.move, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, og: !!me.og, cr: !!me.crh, ln: me.ln });
     for (const c of this.pending) stepMove(this.move, c, this.arena.map);
     const ex = px - this.move.x, ey = py - this.move.y, ez = pz - this.move.z;
     if (Math.hypot(ex, ey, ez) > 2.5) { this.visual.x = this.visual.y = this.visual.z = 0; return; } // teleport: don't smooth
@@ -105,6 +108,10 @@ export class LocalPlayer {
 
   /** Decay the visual correction offset. */
   smooth(dt: number): void {
+    // eye height and lean ease towards their targets so stance changes are smooth, not instant
+    const k2 = 1 - Math.exp(-dt * 14);
+    this.eyeH += ((this.move.cr ? STANCE.crouch.eye : STANCE.stand.eye) - this.eyeH) * k2;
+    this.leanAmt += (this.move.ln - this.leanAmt) * k2;
     const k = Math.exp(-dt * 9);
     this.visual.x *= k; this.visual.y *= k; this.visual.z *= k;
   }

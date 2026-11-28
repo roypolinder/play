@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { PLAYER } from '@shared/constants';
 
 /** The main camera: first-person, death cam, and the slow orbit used behind the menu. */
 export class CameraRig {
@@ -25,8 +24,9 @@ export class CameraRig {
     this.setFov(70);
   }
 
+  /** `y` is the eye height in world space. */
   firstPerson(x: number, y: number, z: number, yaw: number, pitch: number, roll: number, dt: number): void {
-    this.camera.position.set(x, y + PLAYER.eye, z);
+    this.camera.position.set(x, y, z);
     let sx = 0, sy = 0;
     if (this.shake > 0.001) {
       sx = (Math.random() - 0.5) * this.shake * 0.05;
