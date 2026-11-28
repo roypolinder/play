@@ -4,6 +4,7 @@ import type { GrenadeState } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
 import { MAPS, type MapDef, type MapId } from '@shared/maps';
 import type { RoomSettings } from '@shared/lobby';
+import { flagPoints } from '@shared/flags';
 import type { Player } from './Player';
 
 export interface ServerGrenade extends GrenadeState { id: number; owner: number; team: TeamId; born: number }
@@ -15,6 +16,10 @@ export class Room {
   state: 'wait' | 'play' | 'over' = 'play';
   nextRoundAt = 0;
   lastWaitMsg = 0;
+  /** Domination capture points. `owner` -1 = nobody. */
+  flags: { x: number; z: number; owner: number; cap: number; capTeam: number }[] = [];
+  lastFlagScore = 0;
+  lastFlagMsg = 0;
   score: [number, number] = [0, 0];
   /** Set by the RoomManager; receives XP and stats for logged-in players. */
   accounts: AccountStore | null = null;
@@ -35,6 +40,7 @@ export class Room {
   /** `rotation` is the list of maps this room cycles through, one per round. */
   constructor(readonly name: string, private readonly rotation: MapId[], readonly settings: RoomSettings, readonly maxPlayers: number) {
     this.map = MAPS[rotation[0] as MapId];
+    this.flags = settings.mode === 'dom' ? flagPoints(this.map).map((p) => ({ ...p, owner: -1, cap: 0, capTeam: -1 })) : [];
     this.state = settings.teamSize > 0 && !settings.bots ? 'wait' : 'play';
   }
 
@@ -46,6 +52,7 @@ export class Room {
     if (this.rotation.length < 2) return false;
     this.mapIndex = (this.mapIndex + 1) % this.rotation.length;
     this.map = MAPS[this.rotation[this.mapIndex] as MapId];
+    if (this.settings.mode === 'dom') this.flags = flagPoints(this.map).map((p) => ({ ...p, owner: -1, cap: 0, capTeam: -1 }));
     return true;
   }
 
@@ -71,5 +78,6 @@ export class Room {
     this.jamUntil = [0, 0];
     this.grenades = [];
     this.scheduled = [];
+    for (const f of this.flags) { f.owner = -1; f.cap = 0; f.capTeam = -1; }
   }
 }

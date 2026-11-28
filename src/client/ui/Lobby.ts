@@ -1,4 +1,4 @@
-import type { Difficulty, LobbyEntry, RoomSettings } from '@shared/lobby';
+import type { Difficulty, GameMode, LobbyEntry, RoomSettings } from '@shared/lobby';
 import { MAPS } from '@shared/maps';
 import { $, el } from './dom';
 
@@ -17,6 +17,7 @@ export class Lobby {
   /** Settings currently chosen in the custom-game form. */
   formSettings(): JoinMode {
     return {
+      mode: $<HTMLSelectElement>('c-gmode').value as GameMode,
       teamSize: Number($<HTMLSelectElement>('c-mode').value),
       scoreLimit: Number($<HTMLSelectElement>('c-score').value),
       bots: $<HTMLInputElement>('c-bots').checked,
@@ -49,7 +50,7 @@ export class Lobby {
       const full = e.humans >= e.capacity;
       const row = el('div', 'lobrow');
       row.appendChild(el('b', '', e.name));
-      row.appendChild(el('span', '', `${modeLabel(e)} · ${MAPS[e.map as keyof typeof MAPS]?.name ?? e.map} · to ${e.scoreLimit}${e.bots ? ' · bots' : ''}`));
+      row.appendChild(el('span', '', `${modeLabel(e)}${e.mode === 'dom' ? ' · Domination' : ''} · ${MAPS[e.map as keyof typeof MAPS]?.name ?? e.map} · to ${e.scoreLimit}${e.bots ? ' · bots' : ''}`));
       row.appendChild(el('span', 'cnt', `${e.humans}/${e.capacity}${e.state === 'wait' ? ' waiting' : ''}`));
       const btn = el('button', '', full ? 'FULL' : 'JOIN') as HTMLButtonElement;
       btn.disabled = full;

@@ -136,3 +136,22 @@ describe('wrapAngle', () => {
     expect(Math.abs(_wrap(3 * Math.PI))).toBeCloseTo(Math.PI, 6);
   });
 });
+
+import { flagPoints, FLAG_RADIUS } from '@shared/flags';
+describe('domination flags', () => {
+  for (const id of MAP_IDS) {
+    it(`${id}: three open, well-spaced capture points`, () => {
+      const map = MAPS[id];
+      const f = flagPoints(map);
+      expect(f).toHaveLength(3);
+      for (const p of f) {
+        for (const b of map.boxes) {
+          if (b.y1 < 0.3 || b.y0 > 2.2) continue;
+          const r = FLAG_RADIUS * 0.6;
+          expect(p.x + r > b.x0 && p.x - r < b.x1 && p.z + r > b.z0 && p.z - r < b.z1).toBe(false);
+        }
+      }
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.hypot(f[i]!.x - f[j]!.x, f[i]!.z - f[j]!.z)).toBeGreaterThan(map.half * 0.4);
+    });
+  }
+});

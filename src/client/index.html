@@ -42,6 +42,7 @@
     <div id="weapons"></div>
     <div id="gren"></div>
   </div>
+  <div id="flagbar" class="hidden"></div>
   <div id="scoreboard" class="hidden"><div id="sbteams"></div></div>
 </div>
 
@@ -97,6 +98,7 @@
       <h2>CUSTOM GAME</h2>
       <div class="formgrid">
         <label>Mode <select id="c-mode"><option value="1">1v1</option><option value="2" selected>2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="0">Open room (up to 8)</option></select></label>
+        <label>Game mode <select id="c-gmode"><option value="tdm" selected>Team Deathmatch</option><option value="dom">Domination</option></select></label>
         <label>Score to win <select id="c-score"><option>10</option><option>20</option><option selected>30</option><option>50</option></select></label>
         <label>Bot difficulty <select id="c-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
         <label class="chk"><input type="checkbox" id="c-bots"> Fill empty slots with bots</label>

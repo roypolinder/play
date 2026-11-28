@@ -9,6 +9,7 @@ import type { WeaponId } from '@shared/weapons';
 import { XP } from '@shared/progression';
 import { awardStreaks } from './streaks';
 import { settleRanked } from './ranked';
+import { scoreTarget } from './flags';
 import type { Player } from '../Player';
 import type { Room } from '../Room';
 
@@ -71,7 +72,7 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
   if (victim.account) room.accounts?.addStats(victim.account, { deaths: 1 });
   if (killer && killer !== victim) {
     killer.kills++;
-    room.score[killer.team]++;
+    if (room.settings.mode === 'tdm') room.score[killer.team]++; // in Domination only held flags score
     if (killer.account && room.accounts) {
       const gained = XP.kill + (head ? XP.headshot : 0);
       killer.send({ t: 'prog', xp: room.accounts.addStats(killer.account, { xp: gained, kills: 1 }), gained });
@@ -93,7 +94,7 @@ export function tickMatch(room: Room, now: number): void {
     if (have >= room.capacity) {
       room.state = 'play';
       room.resetRound();
-      room.broadcast({ t: 'newround', map: room.map.id });
+      room.broadcast({ t: 'newround', map: room.map.id, flags: room.flags.map((f) => ({ x: f.x, z: f.z })) });
       for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; if (!p.detachedAt) spawnPlayer(room, p, now); }
       room.broadcast(boardMsg(room));
     } else if (now - room.lastWaitMsg > 1000) {
@@ -103,7 +104,7 @@ export function tickMatch(room: Room, now: number): void {
     return;
   }
   if (room.state === 'play') {
-    const win = room.score.findIndex((s) => s >= room.settings.scoreLimit);
+    const win = room.score.findIndex((s) => s >= scoreTarget(room.settings));
     if (win >= 0) {
       room.state = 'over';
       room.nextRoundAt = now + 8000;
@@ -120,7 +121,7 @@ export function tickMatch(room: Room, now: number): void {
     room.state = 'play';
     room.resetRound();
     room.advanceMap();
-    room.broadcast({ t: 'newround', map: room.map.id });
+    room.broadcast({ t: 'newround', map: room.map.id, flags: room.flags.map((f) => ({ x: f.x, z: f.z })) });
     for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; if (!p.detachedAt) spawnPlayer(room, p, now); }
     room.broadcast(boardMsg(room));
     return;

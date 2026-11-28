@@ -13,6 +13,7 @@ export class Hud {
   private readonly cache = new Map<string, string>();
   private perkKey = '';
   private streakKey = '';
+  private flagKey = '';
 
   constructor() {
     $('ts0').style.borderBottomColor = TEAMS[0].css;
@@ -131,6 +132,21 @@ export class Hud {
     const n = $('netwarn');
     n.textContent = text;
     show(n, text !== '');
+  }
+
+  /** Domination bar: A B C coloured by owner (blue = yours). */
+  updateFlags(flags: { owner: number; capTeam: number }[], myTeam: number): void {
+    const bar = $('flagbar');
+    show(bar, flags.length > 0);
+    const key = flags.map((f) => `${f.owner}${f.capTeam}`).join() + myTeam;
+    if (key === this.flagKey) return;
+    this.flagKey = key;
+    bar.replaceChildren(...flags.map((f, i) => {
+      const s = document.createElement('span');
+      s.textContent = 'ABC'[i] ?? '?';
+      s.className = (f.owner < 0 ? '' : f.owner === myTeam ? 'mine' : 'theirs') + (f.capTeam >= 0 ? ' cap' : '');
+      return s;
+    }));
   }
 
   setUav(uav: boolean, jammed: boolean): void {

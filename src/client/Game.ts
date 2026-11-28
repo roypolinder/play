@@ -37,6 +37,7 @@ import { MAX_LEVEL } from '@shared/progression';
 import type { JoinMode } from './ui/Lobby';
 import { AccountPanel } from './ui/AccountPanel';
 import { Friends } from './ui/Friends';
+import { FlagsView } from './render/FlagsView';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
@@ -60,6 +61,7 @@ export class Game {
   private readonly local = new LocalPlayer(this.arena);
   private readonly remotes = new RemotePlayers(this.world.scene, this.roster, this.arena);
   private readonly grenades = new Grenades(this.world.scene, this.arena);
+  private readonly flagsView = new FlagsView(this.world.scene);
   private readonly minimap = new Minimap($<HTMLCanvasElement>('minimap'));
   private readonly weapons = new WeaponSystem(this.local, this.net, this.input, this.view, this.fx, this.sound, this.clock, this.arena);
   private readonly hud = new Hud();
@@ -199,6 +201,7 @@ export class Game {
     this.roster.reset();
     this.remotes.clear();
     this.grenades.clear();
+    this.flagsView.clear();
     this.killfeed.clear();
     this.chat.clear();
     this.local.alive = false;
@@ -221,6 +224,7 @@ export class Game {
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
       for (const p of m.players) this.roster.players.set(p.id, p);
       this.loadMap(m.map);
+      this.setFlags(m.flags);
       if (m.waiting) this.hud.banner('WAITING FOR PLAYERS<small>Share the room code or invite link</small>');
       this.hud.notice(`ROOM ${m.room.toUpperCase()}${m.teamSize ? ` · ${m.teamSize}v${m.teamSize}` : ''}`, 4000);
       this.screens.error('');
@@ -270,9 +274,11 @@ export class Game {
     });
     net.on('newround', (m) => {
       this.roundOver = false; this.hud.banner(''); this.scoreboard.pin(false); this.grenades.clear();
+      this.setFlags(m.flags);
       if (m.map !== this.arena.map.id) { this.loadMap(m.map); this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500); }
     });
     net.on('err', (m) => { this.lastError = m.m; });
+    net.on('flags', (m) => this.flagsView.apply(m.f));
     net.on('wait', (m) => this.hud.banner(`WAITING FOR PLAYERS ${m.have}/${m.need}<small>The match starts when the lobby is full</small>`));
     net.on('prog', (m) => { this.matchXp += m.gained; this.account.setXp(m.xp); this.hud.notice(`+${m.gained} XP`, 1500); });
     net.on('rank', (m) => { this.rankDelta = m.delta; if (this.account.profile) this.account.setRank(m.mmr); });
@@ -319,6 +325,11 @@ export class Game {
       $<HTMLInputElement>('room').value = room;
       this.join(this.account.profile.name, room, { ranked: true } as JoinMode);
     } catch { this.screens.error('Could not reach the server.'); }
+  }
+
+  private setFlags(points: { x: number; z: number }[]): void {
+    if (points.length) this.flagsView.setup(points); else this.flagsView.clear();
+    this.hud.updateFlags(this.flagsView.state, this.roster.myTeam);
   }
 
   private pullAccountClasses(): void {
@@ -413,6 +424,7 @@ export class Game {
       this.grenades.update(dt);
     }
     this.fx.update(dt);
+    this.flagsView.update(dt);
     this.view.update(dt);
 
     // camera
@@ -443,7 +455,8 @@ export class Game {
       this.hud.setUav(uav, jammed);
       this.hud.updateStreaks(local);
       this.minimap.draw({ x: local.move.x, z: local.move.z, yaw: local.yaw }, this.roster.myTeam,
-        this.remotes, { uav, jammed, time: now / 1000 });
+        this.remotes, { uav, jammed, time: now / 1000, flags: this.flagsView.positions.map((p, i) => ({ ...p, owner: this.flagsView.state[i]?.owner ?? -1 })) });
+      this.hud.updateFlags(this.flagsView.state, this.roster.myTeam);
       if (!local.alive && !this.roundOver && this.respawnMs) {
         this.hud.bannerSmall(`${now - this.deathAt > 900 && this.remotes.get(this.killerId) ? 'KILL CAM · ' : ''}Respawning in ${(Math.max(0, this.respawnMs - (now - this.deathAt)) / 1000).toFixed(1)}s`);
       }

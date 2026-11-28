@@ -21,6 +21,7 @@ import { boardMsg, pickTeam, spawnPlayer, tickMatch } from './systems/match';
 import { sendSnapshots } from './systems/snapshot';
 import { balanceBots, freeSlotFor, humans, tickBots } from './systems/bots';
 import { forfeit } from './systems/ranked';
+import { scoreTarget, tickFlags } from './systems/flags';
 
 function cleanName(s: string): string {
   const out = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
@@ -65,7 +66,7 @@ export class GameServer {
     return [...this.rooms.rooms.values()]
       .filter((r) => r.settings.isPublic && humans(r).length > 0)
       .map((r): LobbyEntry => ({
-        name: r.name, map: r.map.id, teamSize: r.settings.teamSize, bots: r.settings.bots, scoreLimit: r.settings.scoreLimit,
+        name: r.name, map: r.map.id, mode: r.settings.mode, teamSize: r.settings.teamSize, bots: r.settings.bots, scoreLimit: r.settings.scoreLimit,
         humans: humans(r).length, capacity: r.capacity, state: r.state,
       }))
       .sort((a, b) => Number(b.humans < b.capacity) - Number(a.humans < a.capacity) || b.humans - a.humans)
@@ -81,6 +82,7 @@ export class GameServer {
         if (!p.isBot && !p.detachedAt && p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
       }
       tickMatch(room, now);
+      tickFlags(room, now);
       tickBots(room, now);
       room.runScheduled(now);
       simulateGrenades(room, now);
@@ -163,7 +165,7 @@ export class GameServer {
 
   private welcome(room: Room, p: Player): void {
     p.send({
-      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: room.settings.scoreLimit, teamSize: room.settings.teamSize,
+      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: scoreTarget(room.settings), mode: room.settings.mode, flags: room.flags.map((f) => ({ x: f.x, z: f.z })), teamSize: room.settings.teamSize,
       bots: room.settings.bots, waiting: room.state === 'wait', rejoin: p.rejoin, loadout: p.loadout,
       players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
     });
@@ -176,7 +178,7 @@ export class GameServer {
     const wantsRanked = !!msg.mode && typeof msg.mode === 'object' && (msg.mode as { ranked?: unknown }).ranked === true;
     if (wantsRanked) {
       if (!key) { session.send({ t: 'err', m: 'Ranked needs an account. Sign in first.' }); session.close(); return; }
-      settings = { teamSize: 2, bots: false, scoreLimit: 20, difficulty: 'normal', isPublic: false, ranked: true };
+      settings = { mode: 'tdm', teamSize: 2, bots: false, scoreLimit: 20, difficulty: 'normal', isPublic: false, ranked: true };
     }
     const existing = this.rooms.rooms.get(msg.room);
     if (existing?.settings.ranked && !key) { session.send({ t: 'err', m: 'This is a ranked room. Sign in to join.' }); session.close(); return; }

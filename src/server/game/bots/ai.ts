@@ -79,7 +79,11 @@ export function thinkBot(room: Room, p: Player, brain: BotBrain, now: number): v
       }
       const sp = room.map.spawns[Math.floor(Math.random() * room.map.spawns.length)];
       const lim = room.map.half - 3;
-      if (foe && Math.random() < 0.8) brain.wp = { x: clamp(foe.x + rand(-6, 6), -lim, lim), z: clamp(foe.z + rand(-6, 6), -lim, lim) };
+      // Domination: head for a flag the team doesn't own
+      const want = room.flags.filter((f) => f.owner !== p.team);
+      const flag = want.length ? want[Math.floor(Math.random() * want.length)] : undefined;
+      if (flag && Math.random() < 0.75) brain.wp = { x: flag.x + rand(-2, 2), z: flag.z + rand(-2, 2) };
+      else if (foe && Math.random() < 0.8) brain.wp = { x: clamp(foe.x + rand(-6, 6), -lim, lim), z: clamp(foe.z + rand(-6, 6), -lim, lim) };
       else brain.wp = sp && Math.random() < 0.5 ? { x: sp.x, z: sp.z } : { x: rand(-lim, lim), z: rand(-lim, lim) };
     }
     const w = brain.wp as { x: number; z: number };

@@ -1,3 +1,4 @@
+import { killPlayer } from '../src/server/game/systems/match';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { castMap } from '@shared/sim';
 import { connectBot, sleep, startServer } from './helpers';
@@ -162,4 +163,28 @@ describe('reconnect', () => {
     await sleep(200);
     expect(C.id).not.toBe(id);
   }, 15000);
+});
+
+describe('domination', () => {
+  it('standing on a flag captures it, owned flags score, and kills do not', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Capper', room: 'domr', map: 'warehouse', mode: { mode: 'dom', teamSize: 1, bots: true, scoreLimit: 10 } }))!;
+    const welcome = A.events.find((e) => e.t === 'welcome');
+    expect(welcome && welcome.t === 'welcome' && welcome.mode).toBe('dom');
+    expect(welcome && welcome.t === 'welcome' && welcome.flags.length).toBe(3);
+    expect(welcome && welcome.t === 'welcome' && welcome.killLimit).toBe(40); // 10 x 4 points
+    const r = room('domr');
+    const me = r.players.get(A.id)!;
+    for (const b of botsOf('domr')) b.hp = 100;
+    const flag = r.flags[1]!;
+    Object.assign(me, { x: flag.x, z: flag.z, y: 0, protectUntil: Date.now() + 60000 });
+    // keep the bot away from the flag
+    Object.assign(botsOf('domr')[0]!, { x: -30, z: -30, protectUntil: Date.now() + 60000 });
+    await sleep(6500);
+    expect(flag.owner).toBe(me.team);
+    const mine = r.score[me.team]!;
+    expect(mine).toBeGreaterThanOrEqual(1);
+    killPlayer(r, me, botsOf('domr')[0]!, false, 'raider');
+    expect(r.score[me.team]).toBe(mine); // a kill does not score in domination
+    expect(A.events.some((e) => e.t === 'flags')).toBe(true);
+  }, 20000);
 });

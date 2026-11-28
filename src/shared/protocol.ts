@@ -2,6 +2,7 @@
 import type { Loadout } from './loadout';
 import type { MapId } from './maps';
 import type { StreakId } from './streaks';
+import type { GameMode } from './lobby';
 import type { TeamId } from './teams';
 import type { WeaponId } from './weapons';
 
@@ -42,7 +43,7 @@ export type ClientMsg =
 
 // ---- server -> client
 export type ServerMsg =
-  | { t: 'welcome'; id: number; team: TeamId; room: string; map: MapId; killLimit: number; teamSize: number; bots: boolean; waiting: boolean; rejoin: string; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
+  | { t: 'welcome'; id: number; team: TeamId; room: string; map: MapId; killLimit: number; mode: GameMode; flags: { x: number; z: number }[]; teamSize: number; bots: boolean; waiting: boolean; rejoin: string; loadout: Loadout; players: { id: number; name: string; team: TeamId }[] }
   | { t: 'respawn'; x: number; y: number; z: number; yaw: number; mh: number; spd: number; loadout: Loadout }
   | { t: 's'; n: number; ack: number; me: MeState; p: PlayerSnap[] }
   | { t: 'board'; s: [number, number]; p: BoardRow[] }
@@ -65,9 +66,11 @@ export type ServerMsg =
   | { t: 'over'; team: TeamId; ms: number; mvp: string; mvpKills: number }
   /** Ranked result: new rating and the change. */
   | { t: 'rank'; mmr: number; delta: number }
-  | { t: 'newround'; map: MapId }
+  | { t: 'newround'; map: MapId; flags: { x: number; z: number }[] }
   /** Waiting for a full lobby of real players. */
   | { t: 'wait'; have: number; need: number }
+  /** Domination: per flag `[owner (-1 none), capture progress 0..100, team capturing (-1 none)]`. */
+  | { t: 'flags'; f: [number, number, number][] }
   | { t: 'ping'; n: number }
   | { t: 'sys'; m: string }
   | { t: 'chat'; id: number; m: string }

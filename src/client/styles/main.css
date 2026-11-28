@@ -243,3 +243,10 @@ body.touch #acct input{width:100px}
 #fr-msg{color:#ff7a6a;font-size:13px;min-height:18px}
 #fr-list .empty{color:#8fa0b3;font-size:13px;padding:8px 0}
 .lobrow .btns{display:flex;gap:6px}
+
+/* domination HUD */
+#flagbar{position:absolute;top:58px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+#flagbar span{min-width:34px;text-align:center;padding:4px 10px;font-weight:900;font-size:16px;background:rgba(10,14,20,.65);border:2px solid #6b7684;color:#cfd8e3}
+#flagbar span.mine{border-color:#4aa8ff;color:#4aa8ff}
+#flagbar span.theirs{border-color:#ff5a4a;color:#ff5a4a}
+#flagbar span.cap{animation:pulse .5s infinite alternate}

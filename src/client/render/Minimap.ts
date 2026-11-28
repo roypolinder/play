@@ -10,6 +10,8 @@ export interface MinimapView {
   jammed: boolean;
   /** Seconds, drives the sweep animation. */
   time: number;
+  /** Domination capture points. */
+  flags?: { x: number; z: number; owner: number }[];
 }
 
 const S = 5; // pixels per metre
@@ -83,6 +85,19 @@ export class Minimap {
         this.arrow(cx + x * k, cy + y * k, a, Math.max(0.5, Math.min(1, 1.15 - dist / 120)) * (0.7 + 0.3 * pulse), since < 0.5);
       }
     }
+
+    // capture points: always visible, clamped to the edge when out of range
+    (view.flags ?? []).forEach((f, i) => {
+      const rx = (f.x - me.x) * S, rz = (f.z - me.z) * S;
+      let x = rx * cos - rz * sin, y = rx * sin + rz * cos;
+      const m = Math.max(Math.abs(x), Math.abs(y));
+      if (m > edge) { x = (x / m) * edge; y = (y / m) * edge; }
+      c.fillStyle = f.owner < 0 ? '#b4bcc6' : TEAMS[f.owner as TeamId].css;
+      c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 3;
+      c.beginPath(); c.arc(cx + x, cy + y, 13, 0, TAU); c.fill(); c.stroke();
+      c.fillStyle = '#111'; c.font = 'bold 16px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('ABC'[i] ?? '?', cx + x, cy + y + 1);
+    });
 
     // you
     c.fillStyle = '#ffffff';

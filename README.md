@@ -79,3 +79,9 @@ Guests can still play without an account.
 - A dropped connection keeps your slot for 25 s; the client reconnects automatically and you respawn in the same match.
 - Friends: add by username, see who is online and in which room, join with one click.
 - `deploy.sh` installs a nightly backup of `accounts.json` (14 copies in `/var/backups/callofjemoeder`).
+
+## Domination
+
+Pick *Domination* in Custom Game. Three capture points per map (placed automatically on open ground, `src/shared/flags.ts`).
+Stand on a point alone to capture it (5 s); each point you hold scores 1 point per second for your team. Kills don't score;
+the target is the score limit × 4. Bots go for the flags.

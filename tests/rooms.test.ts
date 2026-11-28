@@ -36,9 +36,9 @@ describe('parse', () => {
 
 describe('room settings', () => {
   it('sanitises untrusted settings', () => {
-    expect(sanitizeSettings(undefined, 8, 30)).toEqual({ teamSize: 0, bots: false, scoreLimit: 30, difficulty: 'normal', isPublic: true, ranked: false });
-    expect(sanitizeSettings({ teamSize: 2, bots: true, scoreLimit: 10, difficulty: 'hard', isPublic: false }, 8, 30)).toEqual({ teamSize: 2, bots: true, scoreLimit: 10, difficulty: 'hard', isPublic: false, ranked: false });
-    expect(sanitizeSettings({ teamSize: 99, bots: true, scoreLimit: 7, difficulty: 'god' }, 8, 30)).toEqual({ teamSize: 0, bots: false, scoreLimit: 30, difficulty: 'normal', isPublic: true, ranked: false });
+    expect(sanitizeSettings(undefined, 8, 30)).toEqual({ mode: 'tdm', teamSize: 0, bots: false, scoreLimit: 30, difficulty: 'normal', isPublic: true, ranked: false });
+    expect(sanitizeSettings({ mode: 'dom', teamSize: 2, bots: true, scoreLimit: 10, difficulty: 'hard', isPublic: false }, 8, 30)).toEqual({ mode: 'dom', teamSize: 2, bots: true, scoreLimit: 10, difficulty: 'hard', isPublic: false, ranked: false });
+    expect(sanitizeSettings({ teamSize: 99, bots: true, scoreLimit: 7, difficulty: 'god' }, 8, 30)).toEqual({ mode: 'tdm', teamSize: 0, bots: false, scoreLimit: 30, difficulty: 'normal', isPublic: true, ranked: false });
     expect(sanitizeSettings({ teamSize: 4 }, 6, 30).teamSize).toBe(0); // can't exceed the per-room cap
     expect(sanitizeSettings('x', 8, 30).teamSize).toBe(0);
   });
