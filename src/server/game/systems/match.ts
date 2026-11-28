@@ -53,8 +53,8 @@ export function spawnPlayer(room: Room, p: Player, now = Date.now()): void {
   p.send({ t: 'respawn', x: r4(p.x), y: 0, z: r4(p.z), yaw: r2(p.yaw), mh: p.maxHp, spd: r4(p.spd), loadout: p.loadout });
 }
 
-export const REGEN_DELAY_MS = 5000;
-export const REGEN_PER_SEC = 35;
+export const REGEN_DELAY_MS = 7000;
+export const REGEN_PER_SEC = 10;
 
 export function boardMsg(room: Room): Extract<ServerMsg, { t: 'board' }> {
   const rows: BoardRow[] = [...room.players.values()].map((p) => [p.id, p.name, p.kills, p.deaths, p.isBot ? 0 : Math.round(p.rtt), p.team]);
@@ -129,7 +129,7 @@ export function tickMatch(room: Room, now: number): void {
   }
   if (room.state === 'play') {
     for (const p of room.players.values()) {
-      // health regenerates quickly once you've been out of a fight for a few seconds
+      // health regenerates slowly once you've been out of a fight for a few seconds
       if (p.alive && p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY_MS) p.hp = Math.min(p.maxHp, p.hp + REGEN_PER_SEC / 30);
     }
   }

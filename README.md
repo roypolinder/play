@@ -74,7 +74,7 @@ Guests can still play without an account.
 - **Ranked 2v2**: accounts only, real players only, Elo rating (K=32) with tiers Bronze to Master, rating-based matchmaking
   (`/api/ranked/find`), leaving a ranked match early counts as a loss.
 - **Leaderboard**: top ranked players and top XP.
-- Health regenerates after 5 s without damage. Enemy positions are only sent to players who can see them (or a UAV shows them).
+- Health regenerates slowly (10 HP/s) after 7 s without damage. Enemy positions are only sent to players who can see them (or a UAV shows them).
 
 ## Reconnect, friends, backups
 
