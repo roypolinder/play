@@ -207,7 +207,12 @@ export function tickMatch(room: Room, now: number): void {
   if (room.state === 'play') {
     for (const p of room.players.values()) {
       // health regenerates slowly once you've been out of a fight for a few seconds
-      if (p.alive && p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY_MS) p.hp = Math.min(p.maxHp, p.hp + REGEN_PER_SEC / 30);
+      // (by elapsed time, so a late or slow tick doesn't slow it down; capped so a long stall doesn't heal in one jump)
+      if (p.alive && p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY_MS) {
+        const dt = Math.min(0.25, Math.max(0, now - Math.max(p.regenAt, p.lastHurt + REGEN_DELAY_MS)) / 1000);
+        p.hp = Math.min(p.maxHp, p.hp + REGEN_PER_SEC * dt);
+      }
+      p.regenAt = now;
       // sprinting is loud (bots hear it)
       if (p.alive && p.spr && !p.isBot && !isSoft(room.map, p.x, p.z) && Math.floor(now / 400) !== Math.floor((now - 34) / 400)) room.noise(p, now, 14);
     }

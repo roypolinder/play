@@ -46,6 +46,8 @@ export class Player implements MoveState {
   /** Anti-wallhack: when each other player was last visible to this one (server time). */
   seen = new Map<number, number>();
   lastHurt = 0;
+  /** Last time health regeneration was applied (regen follows wall-clock time, not the tick count). */
+  regenAt = 0;
   /** Id of whoever killed this player last (the kill cam needs to see them). */
   killedBy = 0;
   /** Appearance: soldier cosmetic and prestige (account). */

@@ -128,7 +128,8 @@ describe('visibility culling and regeneration', () => {
   it('health regenerates after a few seconds without damage', async () => {
     const A = (await connectBot(ctx.url, ctx.origin, { name: 'Healer', room: 'regen', mode: { teamSize: 1, bots: true } }))!;
     const p = room('regen').players.get(A.id)!;
-    p.protectUntil = 0; p.hp = 40; p.lastHurt = Date.now();
+    // stay protected: this tests regen, and the room's bot would otherwise find and shoot us during the wait
+    p.protectUntil = Date.now() + 60_000; p.hp = 40; p.lastHurt = Date.now();
     await sleep(2000);
     expect(p.hp).toBe(40); // still in the delay
     p.lastHurt = Date.now() - 8000;
