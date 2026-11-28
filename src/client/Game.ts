@@ -1,4 +1,5 @@
 /** Composition root: builds every module once and wires them together. Contains no gameplay logic itself. */
+import type { ClientMsg } from '@shared/protocol';
 import { DT } from '@shared/constants';
 import { lookDir } from '@shared/sim';
 import { TEAMS } from '@shared/teams';
@@ -35,6 +36,7 @@ import { Account } from './net/Account';
 import { MAX_LEVEL } from '@shared/progression';
 import type { JoinMode } from './ui/Lobby';
 import { AccountPanel } from './ui/AccountPanel';
+import { Friends } from './ui/Friends';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
@@ -74,6 +76,10 @@ export class Game {
   private uavUntil = 0;
   private jamUntil = 0;
   private killerId = 0;
+  private lastJoin: Extract<ClientMsg, { t: 'join' }> | null = null;
+  private rejoinToken = '';
+  private reconnectTries = 0;
+  private reconnecting = false;
   private matchXp = 0;
   private rankDelta: number | null = null;
   private stepSoundTimer = 0;
@@ -136,6 +142,7 @@ export class Game {
     });
     this.input.events.on('scoreboard', (down) => this.scoreboard.show(down));
 
+    new Friends(this.account, (room) => this.join($<HTMLInputElement>('name').value, room));
     new AccountPanel(this.account, () => this.pullAccountClasses());
     this.account.events.on('change', () => this.syncLevel());
     void fetch('/api/info').then((r) => r.json()).then((i: { unlockAll: boolean }) => { this.unlockAll = i.unlockAll; this.syncLevel(); }).catch(() => {});
@@ -182,6 +189,8 @@ export class Game {
     void fetchRoomInfo(room, ctl.signal).then((info) => {
       clearTimeout(timer);
       if (info?.exists) this.mapPicker.setRoom(info, room);
+      this.reconnectTries = 0; this.reconnecting = false; this.rejoinToken = '';
+      this.lastJoin = { t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value };
       this.net.open({ t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, mode, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
     });
   }
@@ -206,6 +215,8 @@ export class Game {
   private registerNetwork(): void {
     const net = this.net;
     net.on('welcome', (m) => {
+      this.rejoinToken = m.rejoin;
+      this.reconnecting = false; this.reconnectTries = 0;
       this.endSession();
       this.roster.myId = m.id; this.roster.myTeam = m.team; this.roster.scoreLimit = m.killLimit;
       for (const p of m.players) this.roster.players.set(p.id, p);
@@ -267,6 +278,18 @@ export class Game {
     net.on('rank', (m) => { this.rankDelta = m.delta; if (this.account.profile) this.account.setRank(m.mmr); });
     net.on('ping', (m) => net.send({ t: 'pong', n: m.n }));
     net.onClose((wasOpen) => {
+      // unexpected drop (not a kick or a deliberate leave): try to take our slot back for a few seconds
+      if ((wasOpen || this.reconnecting) && !this.lastError && this.rejoinToken && this.lastJoin && this.reconnectTries < 8) {
+        this.reconnecting = true;
+        this.reconnectTries++;
+        this.input.clearHeld();
+        this.hud.banner(`CONNECTION LOST<small>Reconnecting… (${this.reconnectTries}/8)</small>`);
+        window.setTimeout(() => {
+          if (this.reconnecting && !this.net.active) this.net.open({ ...this.lastJoin as Extract<ClientMsg, { t: 'join' }>, rejoin: this.rejoinToken });
+        }, 1500);
+        return;
+      }
+      this.reconnecting = false;
       this.endSession();
       this.input.exitLock();
       this.screens.open(false, this.lastError || (wasOpen ? 'Disconnected from server.' : 'Could not connect to the server.'));

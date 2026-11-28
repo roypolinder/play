@@ -9,7 +9,9 @@ import type { RoomInfo } from '@shared/api';
 import type { Config } from '../config';
 import type { AccountStore } from '../accounts/store';
 import type { Session } from '../net/session';
+import type { Room } from './Room';
 import { Player } from './Player';
+import { BotSession } from './bots/BotSession';
 import { RoomManager } from './RoomManager';
 import { applyCommands } from './systems/movement';
 import { shoot, startReload, switchSlot } from './systems/combat';
@@ -29,7 +31,7 @@ export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll'>, readonly accounts: AccountStore | null = null) {
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs' | 'unlockAll' | 'rejoinGraceMs'>, readonly accounts: AccountStore | null = null) {
     this.rooms = new RoomManager(cfg.maxRooms, cfg.maxPerRoom, accounts);
   }
 
@@ -41,6 +43,12 @@ export class GameServer {
   }
 
   /** Read-only room summary for the menu (does not create the room). */
+  /** Name of the room an account is playing in right now, if any. */
+  whereIs(key: string): string | null {
+    for (const r of this.rooms.rooms.values()) for (const p of r.players.values()) if (p.account === key && !p.detachedAt) return r.name;
+    return null;
+  }
+
   get unlockAll(): boolean { return this.cfg.unlockAll; }
 
   roomInfo(name: string): RoomInfo {
@@ -69,7 +77,8 @@ export class GameServer {
   tick(now: number): void {
     for (const room of this.rooms.rooms.values()) {
       for (const p of [...room.players.values()]) {
-        if (!p.isBot && p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
+        if (p.detachedAt && now - p.detachedAt > this.cfg.rejoinGraceMs) { this.leave(p); continue; }
+        if (!p.isBot && !p.detachedAt && p.alive && now - p.lastActive > this.cfg.afkKickMs) { p.send({ t: 'err', m: 'You were kicked for being inactive.' }); p.session.close(); }
       }
       tickMatch(room, now);
       tickBots(room, now);
@@ -132,7 +141,36 @@ export class GameServer {
     return { room: 'r' + Math.random().toString(36).slice(2, 8), isNew: true };
   }
 
+  /** Same client coming back after a dropped connection: take the held slot back. */
+  private tryRejoin(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): boolean {
+    const room = this.rooms.rooms.get(msg.room);
+    if (!room) return false;
+    const key = this.accounts?.keyFor(msg.token) ?? null;
+    const p = [...room.players.values()].find((q) => q.detachedAt > 0 && ((typeof msg.rejoin === 'string' && q.rejoin === msg.rejoin) || (key !== null && q.account === key)));
+    if (!p) return false;
+    p.session = session;
+    session.player = p;
+    p.detachedAt = 0;
+    p.lastActive = Date.now();
+    p.lastSeq = 0;
+    p.tokens = 30;
+    this.welcome(room, p);
+    spawnPlayer(room, p);
+    room.broadcast(boardMsg(room));
+    room.broadcast({ t: 'sys', m: `${p.name} reconnected` });
+    return true;
+  }
+
+  private welcome(room: Room, p: Player): void {
+    p.send({
+      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: room.settings.scoreLimit, teamSize: room.settings.teamSize,
+      bots: room.settings.bots, waiting: room.state === 'wait', rejoin: p.rejoin, loadout: p.loadout,
+      players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
+    });
+  }
+
   private join(session: Session, msg: Extract<ClientMsg, { t: 'join' }>): void {
+    if (this.tryRejoin(session, msg)) return;
     let settings = sanitizeSettings(msg.mode, this.cfg.maxPerRoom, this.cfg.scoreLimit);
     const key = this.accounts?.keyFor(msg.token) ?? null;
     const wantsRanked = !!msg.mode && typeof msg.mode === 'object' && (msg.mode as { ranked?: unknown }).ranked === true;
@@ -151,10 +189,7 @@ export class GameServer {
     p.account = key;
     session.player = p;
     room.players.set(p.id, p);
-    p.send({
-      t: 'welcome', id: p.id, team: p.team, room: room.name, map: room.map.id, killLimit: room.settings.scoreLimit, teamSize: room.settings.teamSize, bots: room.settings.bots, waiting: room.state === 'wait', loadout: p.loadout,
-      players: [...room.players.values()].map((q) => ({ id: q.id, name: q.name, team: q.team })),
-    });
+    this.welcome(room, p);
     spawnPlayer(room, p);
     balanceBots(room);
     room.broadcast(boardMsg(room));
@@ -163,7 +198,19 @@ export class GameServer {
 
   onDisconnect(session: Session): void {
     const p = session.player;
-    if (!p) return;
+    if (!p || p.session !== session) return;
+    // keep the slot for a while so a WiFi hiccup doesn't cost you the match
+    if (p.room.state !== 'wait' || humans(p.room).length > 1) {
+      p.detachedAt = Date.now();
+      p.session = new BotSession();
+      p.alive = false; p.respawnAt = 0; p.hp = 0;
+      p.room.broadcast(boardMsg(p.room));
+      return;
+    }
+    this.leave(p);
+  }
+
+  private leave(p: Player): void {
     const room = p.room;
     forfeit(room, p);
     room.players.delete(p.id);

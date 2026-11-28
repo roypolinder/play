@@ -89,12 +89,12 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
 /** Respawns and round lifecycle; called every server tick. */
 export function tickMatch(room: Room, now: number): void {
   if (room.state === 'wait') {
-    const have = [...room.players.values()].length;
+    const have = [...room.players.values()].filter((p) => !p.detachedAt).length;
     if (have >= room.capacity) {
       room.state = 'play';
       room.resetRound();
       room.broadcast({ t: 'newround', map: room.map.id });
-      for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; spawnPlayer(room, p, now); }
+      for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; if (!p.detachedAt) spawnPlayer(room, p, now); }
       room.broadcast(boardMsg(room));
     } else if (now - room.lastWaitMsg > 1000) {
       room.lastWaitMsg = now;
@@ -121,7 +121,7 @@ export function tickMatch(room: Room, now: number): void {
     room.resetRound();
     room.advanceMap();
     room.broadcast({ t: 'newround', map: room.map.id });
-    for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; spawnPlayer(room, p, now); }
+    for (const p of room.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.ready = []; if (!p.detachedAt) spawnPlayer(room, p, now); }
     room.broadcast(boardMsg(room));
     return;
   }

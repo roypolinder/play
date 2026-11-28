@@ -173,5 +173,8 @@ $SUDO caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 \
 $SUDO systemctl reload-or-restart caddy
 echo "Caddy serves https://$DOMAIN"
 
+# --- nightly backup of player accounts
+$SUDO "$SRC/scripts/backup.sh" --install >/dev/null && echo "Nightly accounts backup installed (/var/backups/callofjemoeder)"
+
 say "Done. Make sure DNS has an A record: $DOMAIN -> this server's IP"
 echo "Play at: https://$DOMAIN     Logs: sudo journalctl -u $SERVICE -f"

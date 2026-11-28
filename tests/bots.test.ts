@@ -37,7 +37,7 @@ describe('custom lobbies', () => {
     expect(botsOf('fill').length).toBe(2);
     expect(B.team).toBeDefined();
     A.ws.close(); B.ws.close();
-    await sleep(400);
+    await sleep(1500);
     expect(ctx.server.game.rooms.rooms.has('fill')).toBe(false); // bots alone don't keep a room alive
   });
 
@@ -134,5 +134,32 @@ describe('visibility culling and regeneration', () => {
     await sleep(1500);
     expect(p.hp).toBeGreaterThan(70);
     expect(A.me!.hp).toBeGreaterThan(40);
+  }, 15000);
+});
+
+describe('reconnect', () => {
+  it('a dropped client can take its slot back with the rejoin token; the slot expires otherwise', async () => {
+    const A = (await connectBot(ctx.url, ctx.origin, { name: 'Flaky', room: 'recon', mode: { teamSize: 1, bots: true } }))!;
+    const welcome = A.events.find((e) => e.t === 'welcome');
+    const token = welcome && welcome.t === 'welcome' ? welcome.rejoin : '';
+    expect(token.length).toBeGreaterThan(8);
+    const id = A.id;
+    A.ws.close();
+    await sleep(300);
+    const r = room('recon');
+    expect(r.players.get(id)!.detachedAt).toBeGreaterThan(0); // held, not removed
+    expect(r.players.get(id)!.alive).toBe(false);
+    const B = (await connectBot(ctx.url, ctx.origin, { name: 'Flaky', room: 'recon', rejoin: token }))!;
+    await sleep(300);
+    expect(B.id).toBe(id);
+    expect(r.players.get(id)!.detachedAt).toBe(0);
+    expect(r.players.get(id)!.alive).toBe(true);
+    expect([...r.players.values()].filter((p) => !p.isBot).length).toBe(1);
+    // a wrong token is just a new player
+    B.ws.close();
+    await sleep(300);
+    const C = (await connectBot(ctx.url, ctx.origin, { name: 'Other', room: 'recon', rejoin: 'nope' }))!;
+    await sleep(200);
+    expect(C.id).not.toBe(id);
   }, 15000);
 });

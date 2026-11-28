@@ -106,3 +106,33 @@ describe('account API + game integration', () => {
     expect(ctx.server.game.rooms.rooms.get('xp')!.players.get(G.id)!.account).toBeNull();
   });
 });
+
+describe('friends', () => {
+  it('add, list, remove, validate', async () => {
+    const s = new AccountStore(null);
+    await s.register('Alice_1', 'password1'); await s.register('Bob_22', 'password1');
+    expect(s.addFriend('alice_1', 'nobody')).toBe('unknown');
+    expect(s.addFriend('alice_1', 'ALICE_1')).toBe('self');
+    expect(s.addFriend('alice_1', 'bob_22')).toBe('ok');
+    expect(s.addFriend('alice_1', 'Bob_22')).toBe('ok'); // idempotent
+    expect(s.friendKeys('alice_1')).toEqual(['bob_22']);
+    s.removeFriend('alice_1', 'BOB_22');
+    expect(s.friendKeys('alice_1')).toEqual([]);
+  });
+  it('API: needs sign-in, shows online room', async () => {
+    const ctx = await startServer();
+    const base = `http://127.0.0.1:${ctx.port}`;
+    const reg = async (name: string) => (await (await fetch(base + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, pass: 'abcdef' }) })).json()) as { token: string };
+    const a = await reg('Frienda'), b = await reg('Friendb');
+    expect((await fetch(base + '/api/friends')).status).toBe(401);
+    const hdr = { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/json' };
+    expect((await fetch(base + '/api/friends', { method: 'POST', headers: hdr, body: JSON.stringify({ name: 'Friendb' }) })).status).toBe(200);
+    expect((await fetch(base + '/api/friends', { method: 'POST', headers: hdr, body: JSON.stringify({ name: 'ghost' }) })).status).toBe(400);
+    let rows = (await (await fetch(base + '/api/friends', { headers: hdr })).json()) as { online: boolean; room: string | null }[];
+    expect(rows[0]!.online).toBe(false);
+    await connectBot(ctx.url, ctx.origin, { name: 'x', room: 'hangout', token: b.token });
+    rows = (await (await fetch(base + '/api/friends', { headers: hdr })).json()) as typeof rows;
+    expect(rows[0]).toMatchObject({ online: true, room: 'hangout' });
+    await ctx.server.close();
+  });
+});

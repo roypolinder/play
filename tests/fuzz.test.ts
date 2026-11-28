@@ -63,7 +63,7 @@ describe('fuzz', () => {
     expect(ctx.server.game.rooms.rooms.get(room)!.players.size).toBeLessThanOrEqual(8);
 
     for (const b of bots) b.ws.close();
-    await sleep(500);
+    await sleep(1600);
     expect(ctx.server.game.rooms.rooms.size).toBe(0); // all rooms cleaned up
   }, 60000);
 });

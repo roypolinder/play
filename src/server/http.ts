@@ -25,7 +25,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
 
-export interface HttpApi { roomInfo(name: string): RoomInfo; listPublic(): LobbyEntry[]; findRanked(key: string): { room: string; isNew: boolean }; unlockAll: boolean }
+export interface HttpApi { roomInfo(name: string): RoomInfo; listPublic(): LobbyEntry[]; findRanked(key: string): { room: string; isNew: boolean }; whereIs(key: string): string | null; unlockAll: boolean }
 
 const ROOM_ROUTE = new RegExp(`^/api/room/([a-z0-9_-]{1,${MAX_ROOM_NAME}})$`);
 const API_LIMIT = { windowMs: 10_000, max: 20 };
@@ -56,10 +56,10 @@ export function createHttpServer(distDir: string, api: HttpApi, accounts: Accoun
     let urlPath: string;
     try { urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      if (accounts && urlPath.startsWith('/api/')) { handleAccountApi(req, res, urlPath, accounts, authHits); return; }
+      if (accounts && urlPath.startsWith('/api/')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api)); return; }
       res.writeHead(405).end(); return;
     }
-    if (accounts && urlPath === '/api/me') { handleAccountApi(req, res, urlPath, accounts, authHits); return; }
+    if (accounts && (urlPath === '/api/me' || urlPath === '/api/friends')) { handleAccountApi(req, res, urlPath, accounts, authHits, api.whereIs.bind(api)); return; }
     if (urlPath === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); return; }
     if (urlPath.startsWith('/api/')) {
       // throttle per IP so room codes can't be scanned
@@ -108,7 +108,18 @@ const json = (res: http.ServerResponse, code: number, body: unknown): void => {
 };
 const bearer = (req: http.IncomingMessage): string => /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
 
-function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string, accounts: AccountStore, authHits: Map<string, { start: number; n: number }>): void {
+function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string, accounts: AccountStore, authHits: Map<string, { start: number; n: number }>, whereIs: (key: string) => string | null): void {
+  if (urlPath === '/api/friends' && req.method === 'GET') {
+    const key = accounts.keyFor(bearer(req));
+    if (!key) { json(res, 401, { error: 'Not signed in.' }); return; }
+    const rows = accounts.friendKeys(key).map((k) => {
+      const p = accounts.get(k)!;
+      const room = whereIs(k);
+      return { name: p.name, online: room !== null, room, level: p.level, mmr: p.mmr };
+    }).sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+    json(res, 200, rows);
+    return;
+  }
   if (urlPath === '/api/me' && req.method === 'GET') {
     const key = accounts.keyFor(bearer(req));
     const p = key ? accounts.get(key) : null;
@@ -136,6 +147,17 @@ function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, u
   const token = bearer(req);
   const key = accounts.keyFor(token);
   if (!key) { json(res, 401, { error: 'Not signed in.' }); return; }
+  if (urlPath === '/api/friends' && req.method === 'POST') {
+    readJson(req, (b) => {
+      const r = b && typeof b.name === 'string' ? accounts.addFriend(key, b.name) : 'unknown';
+      if (r === 'ok') json(res, 200, {}); else json(res, 400, { error: r === 'self' ? "That's you." : r === 'limit' ? 'Friend list is full.' : 'No player with that name.' });
+    });
+    return;
+  }
+  if (urlPath === '/api/friends/remove' && req.method === 'POST') {
+    readJson(req, (b) => { if (b && typeof b.name === 'string') accounts.removeFriend(key, b.name); json(res, 200, {}); });
+    return;
+  }
   if (urlPath === '/api/logout' && req.method === 'POST') { accounts.logout(token); json(res, 200, {}); return; }
   if (urlPath === '/api/classes' && req.method === 'PUT') {
     readJson(req, (b) => {

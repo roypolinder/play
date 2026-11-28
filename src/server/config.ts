@@ -19,6 +19,8 @@ export interface Config {
   dataDir: string;
   /** Everything is unlocked for everybody (testing, or a private server of friends). */
   unlockAll: boolean;
+  /** How long a dropped player's slot is held for a reconnect (ms). */
+  rejoinGraceMs: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -34,5 +36,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     afkKickMs: num(env.AFK_KICK_MS, 120_000),
     dataDir: env.DATA_DIR ?? 'data',
     unlockAll: env.UNLOCK_ALL === '1',
+    rejoinGraceMs: num(env.REJOIN_GRACE_MS, 25_000),
   };
 }

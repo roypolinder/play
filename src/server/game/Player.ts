@@ -24,6 +24,10 @@ export class Player implements MoveState {
   /** Account key when logged in (stats and XP are saved), else null. */
   account: string | null = null;
   isBot = false;
+  /** Secret handed out at join: lets the same client take this player back after a dropped connection. */
+  readonly rejoin = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  /** Set while the connection is gone and the slot is being held (reconnect grace period). */
+  detachedAt = 0;
   rankedSettled = false;
   /** Anti-wallhack: when each other player was last visible to this one (server time). */
   seen = new Map<number, number>();
@@ -54,7 +58,7 @@ export class Player implements MoveState {
 
   constructor(
     readonly id: number,
-    readonly session: Session,
+    public session: Session,
     readonly room: Room,
     readonly name: string,
     readonly team: TeamId,

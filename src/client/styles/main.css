@@ -236,3 +236,10 @@ body.touch #acct input{width:100px}
 .lbrow{display:grid;grid-template-columns:44px 1fr auto auto;gap:10px;padding:7px 10px;border-bottom:1px solid #222b36;font-size:13px;align-items:center}
 .lbrow .pos{color:#8fa0b3}.lbrow span{color:#9fb0c2}.lbrow .tier{font-weight:800;letter-spacing:1px}
 #banner .sum{display:block;margin-top:10px;font-size:15px;letter-spacing:2px;color:#ffd9b3}
+
+/* friends */
+#fr-add-row{display:flex;gap:8px;margin:10px 0}
+#fr-add-row input{flex:1;width:auto}
+#fr-msg{color:#ff7a6a;font-size:13px;min-height:18px}
+#fr-list .empty{color:#8fa0b3;font-size:13px;padding:8px 0}
+.lobrow .btns{display:flex;gap:6px}

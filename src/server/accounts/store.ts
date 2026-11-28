@@ -21,6 +21,7 @@ interface Account {
   name: string; salt: string; hash: string; created: number;
   xp: number; kills: number; deaths: number; wins: number; losses: number;
   mmr?: number; rGames?: number; rWins?: number;
+  friends?: string[];
   classes: unknown[] | null;
 }
 interface Db { accounts: Record<string, Account>; sessions: Record<string, { key: string; exp: number }> }
@@ -96,6 +97,28 @@ export class AccountStore {
     const s = this.db.sessions[sha(token)];
     if (!s || s.exp < Date.now() || !this.db.accounts[s.key]) return null;
     return s.key;
+  }
+
+  friendKeys(key: string): string[] { return (this.db.accounts[key]?.friends ?? []).filter((k) => this.db.accounts[k]); }
+
+  addFriend(key: string, name: string): 'ok' | 'unknown' | 'self' | 'limit' {
+    const a = this.db.accounts[key], f = String(name).toLowerCase();
+    if (!a) return 'unknown';
+    if (f === key) return 'self';
+    if (!this.db.accounts[f]) return 'unknown';
+    a.friends ??= [];
+    if (a.friends.includes(f)) return 'ok';
+    if (a.friends.length >= 50) return 'limit';
+    a.friends.push(f);
+    this.save();
+    return 'ok';
+  }
+
+  removeFriend(key: string, name: string): void {
+    const a = this.db.accounts[key];
+    if (!a?.friends) return;
+    a.friends = a.friends.filter((k) => k !== String(name).toLowerCase());
+    this.save();
   }
 
   mmrOf(key: string): number { return this.db.accounts[key]?.mmr ?? START_MMR; }

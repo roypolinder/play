@@ -4,7 +4,7 @@ import type { Difficulty } from '@shared/lobby';
 import { Leaderboard } from './Leaderboard';
 import { Lobby, randomCode, type JoinMode } from './Lobby';
 
-type Panel = 'home' | 'play' | 'class' | 'board' | 'settings';
+type Panel = 'home' | 'play' | 'class' | 'friends' | 'board' | 'settings';
 
 export interface ScreenCallbacks {
   onJoin(name: string, room: string, mode?: JoinMode): void;
@@ -16,8 +16,8 @@ export interface ScreenCallbacks {
 /** Main menu / pause menu navigation. The same screen serves both: nav buttons differ when in a match. */
 export class Screens {
   private readonly root = $('screens');
-  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), board: $('p-board'), settings: $('p-settings') };
-  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), board: $('nav-board'), settings: $('nav-settings') };
+  private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), friends: $('p-friends'), board: $('p-board'), settings: $('p-settings') };
+  private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), friends: $('nav-friends'), board: $('nav-board'), settings: $('nav-settings') };
   private inGame = false;
   private readonly lobby: Lobby;
   private readonly board = new Leaderboard();
@@ -63,6 +63,7 @@ export class Screens {
     if (p === 'home') this.refreshSummary();
     if (p === 'play') this.lobby.start(); else this.lobby.stop();
     if (p === 'board') void this.board.refresh();
+    document.dispatchEvent(new CustomEvent('coj-panel', { detail: p }));
   }
 
   /** Show the menu. `inGame` swaps PLAY for RESUME/LEAVE and dims the live game behind it. */
