@@ -5,6 +5,7 @@ import { sanitizeLoadout } from '@shared/loadout';
 import { isMapChoice } from '@shared/maps';
 import type { RoomInfo } from '@shared/api';
 import type { Config } from '../config';
+import type { AccountStore } from '../accounts/store';
 import type { Session } from '../net/session';
 import { Player } from './Player';
 import { RoomManager } from './RoomManager';
@@ -24,8 +25,8 @@ export class GameServer {
   readonly rooms: RoomManager;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs'>) {
-    this.rooms = new RoomManager(cfg.maxRooms);
+  constructor(private readonly cfg: Pick<Config, 'maxPerRoom' | 'maxRooms' | 'scoreLimit' | 'afkKickMs'>, readonly accounts: AccountStore | null = null) {
+    this.rooms = new RoomManager(cfg.maxRooms, accounts);
   }
 
   start(): void {
@@ -91,7 +92,11 @@ export class GameServer {
     const room = this.rooms.getOrCreate(msg.room, isMapChoice(msg.map) ? msg.map : 'rotate');
     if (!room) { session.send({ t: 'err', m: 'Server is full (too many rooms).' }); session.close(); return; }
     if (room.players.size >= this.cfg.maxPerRoom) { session.send({ t: 'err', m: 'Room is full.' }); session.close(); return; }
-    const p = new Player(room.nextId++, session, room, cleanName(msg.name), pickTeam(room), sanitizeLoadout(msg.loadout));
+    const key = this.accounts?.keyFor(msg.token) ?? null;
+    if (key && [...room.players.values()].some((q) => q.account === key)) { session.send({ t: 'err', m: 'This account is already in the room.' }); session.close(); return; }
+    const name = key ? (this.accounts?.displayName(key) ?? cleanName(msg.name)) : cleanName(msg.name);
+    const p = new Player(room.nextId++, session, room, name, pickTeam(room), sanitizeLoadout(msg.loadout));
+    p.account = key;
     session.player = p;
     room.players.set(p.id, p);
     p.send({

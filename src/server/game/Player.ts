@@ -21,6 +21,8 @@ export class Player implements MoveState {
   /** Manual streaks earned and not yet used. */
   ready: StreakId[] = [];
   respawnAt = 0; protectUntil = 0;
+  /** Account key when logged in (stats and XP are saved), else null. */
+  account: string | null = null;
 
   // equipment
   loadout: Loadout;

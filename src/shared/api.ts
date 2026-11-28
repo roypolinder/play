@@ -10,3 +10,17 @@ export interface RoomInfo {
   players?: number;
   max: number;
 }
+
+/** Account data the client may see. */
+export interface Profile {
+  name: string;
+  xp: number;
+  level: number;
+  kills: number;
+  deaths: number;
+  wins: number;
+  losses: number;
+  /** Saved classes (already sanitised), or null if none saved yet. */
+  classes: unknown[] | null;
+}
+export interface AuthResult { token: string; profile: Profile }

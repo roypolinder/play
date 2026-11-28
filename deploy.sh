@@ -103,6 +103,10 @@ Type=simple
 User=$SVC_USER
 WorkingDirectory=$APP_DIR/current
 EnvironmentFile=$ENV_FILE
+# accounts.json lives here: writable for the service user, kept across deploys and releases
+StateDirectory=callofjemoeder
+StateDirectoryMode=0700
+Environment=DATA_DIR=/var/lib/callofjemoeder
 ExecStart=$NODE_BIN dist/server/index.js
 Restart=always
 RestartSec=2

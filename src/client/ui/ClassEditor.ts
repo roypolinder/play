@@ -28,6 +28,16 @@ export class ClassEditor {
     this.render();
   }
 
+  /** Replace all classes (e.g. loaded from the account). */
+  load(raw: unknown[]): void {
+    if (raw.length !== SLOTS) return;
+    this.classes = raw.map(sanitizeLoadout);
+    this.save();
+    this.render();
+    this.notify();
+  }
+  get all(): Loadout[] { return this.classes; }
+
   get active(): Loadout { return this.classes[this.sel] as Loadout; }
   onChange(fn: (l: Loadout, index: number) => void): void { this.listeners.push(fn); }
 

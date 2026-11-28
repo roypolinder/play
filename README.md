@@ -49,3 +49,10 @@ tests        vitest: shared logic + server integration
 - systemd service: unprivileged user, read-only filesystem, no new privileges.
 - Known limitation: snapshots contain every player's position (needed to render them), so a modified client could
   draw enemies through walls. Server-side visibility culling is the fix if this ever matters.
+
+## Accounts
+
+Players can register and sign in from the menu. XP, level, win/loss stats and saved classes are kept per account in
+`$DATA_DIR/accounts.json` (`/var/lib/callofjemoeder` on the VPS, created by `deploy.sh`; back this file up).
+Passwords are hashed with scrypt, session tokens are stored only as hashes, and sign-in is rate limited per IP.
+Guests can still play without an account.

@@ -15,6 +15,8 @@ export interface Config {
   scoreLimit: number;
   /** Kick players who send no real input for this long (ms). */
   afkKickMs: number;
+  /** Where accounts.json lives; empty = keep accounts in memory only. */
+  dataDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -28,5 +30,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxPerIp: num(env.MAX_PER_IP, 4),
     scoreLimit: num(env.KILL_LIMIT, 30),
     afkKickMs: num(env.AFK_KICK_MS, 120_000),
+    dataDir: env.DATA_DIR ?? 'data',
   };
 }

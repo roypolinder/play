@@ -1,3 +1,4 @@
+import type { AccountStore } from '../accounts/store';
 import type { ServerMsg } from '@shared/protocol';
 import type { GrenadeState } from '@shared/sim';
 import type { TeamId } from '@shared/teams';
@@ -12,6 +13,8 @@ export class Room {
   state: 'play' | 'over' = 'play';
   nextRoundAt = 0;
   score: [number, number] = [0, 0];
+  /** Set by the RoomManager; receives XP and stats for logged-in players. */
+  accounts: AccountStore | null = null;
   uavUntil: [number, number] = [0, 0];
   /** Per team: until when its minimap is jammed by an enemy Counter-UAV. */
   jamUntil: [number, number] = [0, 0];

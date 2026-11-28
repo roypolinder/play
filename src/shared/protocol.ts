@@ -29,7 +29,7 @@ export interface MeState {
 
 // ---- client -> server
 export type ClientMsg =
-  | { t: 'join'; name: string; room: string; loadout?: unknown; map?: unknown }
+  | { t: 'join'; name: string; room: string; loadout?: unknown; map?: unknown; token?: unknown }
   | { t: 'c'; c: CmdTuple[] }
   | { t: 'f'; yaw: number; pitch: number; ads: 0 | 1; d: number }
   | { t: 'r' }
@@ -55,6 +55,8 @@ export type ServerMsg =
   | { t: 'boom'; id: number; x: number; y: number; z: number }
   | { t: 'uav'; team: TeamId; by: number; ms: number }
   /** `team` is the team being jammed. */
+  /** Your account XP changed (total). */
+  | { t: 'prog'; xp: number; gained: number }
   | { t: 'cuav'; team: TeamId; by: number; ms: number }
   /** You earned a streak. `ready`: it is manual and waiting for you to use it. */
   | { t: 'streak'; id: StreakId; ready: boolean }

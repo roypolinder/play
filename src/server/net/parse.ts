@@ -15,7 +15,7 @@ export function parseClientMessage(raw: string): ClientMsg | null {
   switch (o.t) {
     case 'join': {
       const room = typeof o.room === 'string' && ROOM_NAME.test(o.room) ? o.room : 'main';
-      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map };
+      return { t: 'join', name: typeof o.name === 'string' ? o.name : '', room, loadout: o.loadout, map: o.map, token: o.token };
     }
     case 'c': {
       if (!Array.isArray(o.c)) return null;

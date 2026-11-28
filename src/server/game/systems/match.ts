@@ -6,6 +6,7 @@ import { effectiveStats, maxHpFor, speedMult } from '@shared/loadout';
 import { r2, r4 } from '@shared/math';
 import type { TeamId } from '@shared/teams';
 import type { WeaponId } from '@shared/weapons';
+import { XP } from '@shared/progression';
 import { awardStreaks } from './streaks';
 import type { Player } from '../Player';
 import type { Room } from '../Room';
@@ -62,9 +63,14 @@ export function killPlayer(room: Room, killer: Player | null, victim: Player, he
   victim.deaths++;
   victim.streak = 0;
   victim.respawnAt = now + RESPAWN_MS;
+  if (victim.account) room.accounts?.addStats(victim.account, { deaths: 1 });
   if (killer && killer !== victim) {
     killer.kills++;
     room.score[killer.team]++;
+    if (killer.account && room.accounts) {
+      const gained = XP.kill + (head ? XP.headshot : 0);
+      killer.send({ t: 'prog', xp: room.accounts.addStats(killer.account, { xp: gained, kills: 1 }), gained });
+    }
     if (weapon !== 'airstrike') { // kills made with a streak don't chain into more streaks
       killer.streak++;
       awardStreaks(room, killer, now);
@@ -83,6 +89,11 @@ export function tickMatch(room: Room, now: number, scoreLimit: number): void {
       room.state = 'over';
       room.nextRoundAt = now + 8000;
       room.broadcast({ t: 'over', team: win as TeamId, ms: 8000 });
+      if (room.accounts) for (const p of room.players.values()) {
+        if (!p.account) continue;
+        const won = p.team === win, gained = XP.played + (won ? XP.win : 0);
+        p.send({ t: 'prog', xp: room.accounts.addStats(p.account, { xp: gained, wins: won ? 1 : 0, losses: won ? 0 : 1 }), gained });
+      }
     }
   } else if (now >= room.nextRoundAt) {
     room.state = 'play';

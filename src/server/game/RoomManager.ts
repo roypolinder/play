@@ -1,9 +1,10 @@
 import { MAP_IDS, isMapId, type MapChoice, type MapId } from '@shared/maps';
+import type { AccountStore } from '../accounts/store';
 import { Room } from './Room';
 
 export class RoomManager {
   readonly rooms = new Map<string, Room>();
-  constructor(private readonly maxRooms: number) {}
+  constructor(private readonly maxRooms: number, private readonly accounts: AccountStore | null = null) {}
 
   /** Existing room, or a new one (null when the server is at its room cap). */
   getOrCreate(name: string, choice: MapChoice = 'rotate'): Room | null {
@@ -12,6 +13,7 @@ export class RoomManager {
       if (this.rooms.size >= this.maxRooms) return null;
       const rotation: MapId[] = isMapId(choice) ? [choice] : [...MAP_IDS].sort(() => Math.random() - 0.5);
       room = new Room(name, rotation);
+      room.accounts = this.accounts;
       this.rooms.set(name, room);
     }
     return room;

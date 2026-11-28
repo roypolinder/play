@@ -31,6 +31,8 @@ import { Scoreboard } from './ui/Scoreboard';
 import { ClassEditor } from './ui/ClassEditor';
 import { MapPicker } from './ui/MapPicker';
 import { fetchRoomInfo } from './net/roomInfo';
+import { Account } from './net/Account';
+import { AccountPanel } from './ui/AccountPanel';
 import { TouchControls } from './ui/TouchControls';
 import { Screens, cleanRoom } from './ui/Screens';
 import { bindSettingsPanel } from './ui/SettingsPanel';
@@ -61,6 +63,7 @@ export class Game {
   private readonly chat = new Chat(this.net, this.roster, this.input);
   private readonly scoreboard = new Scoreboard(this.net, this.roster);
   private readonly classes = new ClassEditor($('p-class'));
+  private readonly account = new Account();
   private readonly mapPicker = new MapPicker();
   private touch: TouchControls | null = null;
   private readonly screens: Screens;
@@ -127,7 +130,10 @@ export class Game {
     });
     this.input.events.on('scoreboard', (down) => this.scoreboard.show(down));
 
+    new AccountPanel(this.account, () => this.pullAccountClasses());
+    void this.account.restore().then(() => this.pullAccountClasses());
     this.classes.onChange((l) => {
+      if (this.account.profile) void this.account.saveClasses(this.classes.all);
       if (!this.net.connected) return;
       this.net.send({ t: 'loadout', l });
       this.hud.notice('CLASS CHANGES ON NEXT SPAWN', 2500);
@@ -167,7 +173,7 @@ export class Game {
     void fetchRoomInfo(room, ctl.signal).then((info) => {
       clearTimeout(timer);
       if (info?.exists) this.mapPicker.setRoom(info, room);
-      this.net.open({ t: 'join', name, room, loadout: this.classes.active, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
+      this.net.open({ t: 'join', name, room, loadout: this.classes.active, token: this.account.token || undefined, map: info?.exists ? info.map ?? this.mapPicker.value : this.mapPicker.value });
     });
   }
 
@@ -241,6 +247,7 @@ export class Game {
       if (m.map !== this.arena.map.id) { this.loadMap(m.map); this.hud.notice(`MAP: ${MAPS[m.map].name.toUpperCase()}`, 3500); }
     });
     net.on('err', (m) => { this.lastError = m.m; });
+    net.on('prog', (m) => { this.account.setXp(m.xp); this.hud.notice(`+${m.gained} XP`, 1500); });
     net.on('ping', (m) => net.send({ t: 'pong', n: m.n }));
     net.onClose((wasOpen) => {
       this.endSession();
@@ -248,6 +255,14 @@ export class Game {
       this.screens.open(false, this.lastError || (wasOpen ? 'Disconnected from server.' : 'Could not connect to the server.'));
       this.scheduleRoomCheck();
     });
+  }
+
+  /** After signing in: use the saved classes from the account, or upload the local ones if it has none yet. */
+  private pullAccountClasses(): void {
+    const p = this.account.profile;
+    if (!p) return;
+    if (p.classes) this.classes.load(p.classes);
+    else void this.account.saveClasses(this.classes.all);
   }
 
   private applySettings(): void {

@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RoomInfo } from '@shared/api';
+import type { AccountStore } from './accounts/store';
 import { MAX_ROOM_NAME } from '@shared/constants';
 import { clientIp } from './net/ip';
 
@@ -29,14 +30,35 @@ const ROOM_ROUTE = new RegExp(`^/api/room/([a-z0-9_-]{1,${MAX_ROOM_NAME}})$`);
 const API_LIMIT = { windowMs: 10_000, max: 20 };
 
 /** Static file server for the built client, plus /healthz and the small read-only room API. */
-export function createHttpServer(distDir: string, api: HttpApi): http.Server {
+const AUTH_LIMIT = { windowMs: 60_000, max: 12 };
+const ERR_TEXT: Record<string, string> = {
+  name: 'Name must be 3-16 letters, numbers, _ . -', password: 'Password must be 6-100 characters.',
+  taken: 'That name is taken.', credentials: 'Wrong name or password.', full: 'Registration is closed.',
+};
+
+function readJson(req: http.IncomingMessage, cb: (body: Record<string, unknown> | null) => void): void {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  req.on('data', (c: Buffer) => { size += c.length; if (size > 8192) { req.destroy(); return; } chunks.push(c); });
+  req.on('end', () => {
+    try { const v: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8')); cb(v && typeof v === 'object' ? (v as Record<string, unknown>) : null); } catch { cb(null); }
+  });
+  req.on('error', () => cb(null));
+}
+
+export function createHttpServer(distDir: string, api: HttpApi, accounts: AccountStore | null = null): http.Server {
   const root = path.resolve(distDir);
   const hits = new Map<string, { start: number; n: number }>();
+  const authHits = new Map<string, { start: number; n: number }>();
   const server = http.createServer((req, res) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
-    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     let urlPath: string;
     try { urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (accounts && urlPath.startsWith('/api/')) { handleAccountApi(req, res, urlPath, accounts, authHits); return; }
+      res.writeHead(405).end(); return;
+    }
+    if (accounts && urlPath === '/api/me') { handleAccountApi(req, res, urlPath, accounts, authHits); return; }
     if (urlPath === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok'); return; }
     if (urlPath.startsWith('/api/')) {
       // throttle per IP so room codes can't be scanned
@@ -69,4 +91,48 @@ export function createHttpServer(distDir: string, api: HttpApi): http.Server {
   server.headersTimeout = 10000;
   server.requestTimeout = 15000;
   return server;
+}
+
+const json = (res: http.ServerResponse, code: number, body: unknown): void => {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+};
+const bearer = (req: http.IncomingMessage): string => /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+
+function handleAccountApi(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string, accounts: AccountStore, authHits: Map<string, { start: number; n: number }>): void {
+  if (urlPath === '/api/me' && req.method === 'GET') {
+    const key = accounts.keyFor(bearer(req));
+    const p = key ? accounts.get(key) : null;
+    if (!p) { json(res, 401, { error: 'Not signed in.' }); return; }
+    json(res, 200, p);
+    return;
+  }
+  if (req.method !== 'POST' && req.method !== 'PUT') { res.writeHead(405).end(); return; }
+  if (urlPath === '/api/register' || urlPath === '/api/login') {
+    const ip = clientIp(req), now = Date.now();
+    const h = authHits.get(ip);
+    if (!h || now - h.start > AUTH_LIMIT.windowMs) authHits.set(ip, { start: now, n: 1 });
+    else if (++h.n > AUTH_LIMIT.max) { res.writeHead(429, { 'Retry-After': '60' }).end(); return; }
+    if (authHits.size > 5000) authHits.clear();
+    readJson(req, (b) => {
+      if (!b || typeof b.name !== 'string' || typeof b.pass !== 'string') { json(res, 400, { error: 'Bad request.' }); return; }
+      const run = urlPath === '/api/register' ? accounts.register(b.name, b.pass) : accounts.login(b.name, b.pass);
+      void run.then((r) => {
+        if (typeof r === 'string') json(res, r === 'credentials' ? 401 : r === 'taken' ? 409 : 400, { error: ERR_TEXT[r] });
+        else json(res, 200, r);
+      }).catch(() => json(res, 500, { error: 'Server error.' }));
+    });
+    return;
+  }
+  const token = bearer(req);
+  const key = accounts.keyFor(token);
+  if (!key) { json(res, 401, { error: 'Not signed in.' }); return; }
+  if (urlPath === '/api/logout' && req.method === 'POST') { accounts.logout(token); json(res, 200, {}); return; }
+  if (urlPath === '/api/classes' && req.method === 'PUT') {
+    readJson(req, (b) => {
+      if (!b || !accounts.saveClasses(key, b.classes)) { json(res, 400, { error: 'Bad request.' }); return; }
+      json(res, 200, {});
+    });
+    return;
+  }
+  res.writeHead(404).end();
 }
