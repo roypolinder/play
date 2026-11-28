@@ -10,7 +10,8 @@ import { attachGateway } from './net/gateway';
 
 /** Build a runnable server (not yet listening). Exposed for integration tests. */
 export function createServer(cfg: Config, deps: { mailer?: Mailer | null } = {}) {
-  const accounts = new AccountStore(cfg.dataDir ? path.join(cfg.dataDir, 'accounts.json') : null);
+  const accounts = new AccountStore(cfg.dataDir ? path.join(cfg.dataDir, 'accounts.db') : null);
+  if (cfg.dataDir) accounts.startBackups(path.join(cfg.dataDir, 'backups'));
   const ac = new AntiCheat({ enabled: cfg.acMode !== 'off', dryRun: cfg.acMode === 'dry', dir: cfg.dataDir });
   const game = new GameServer(cfg, accounts, ac);
   const mailer = deps.mailer !== undefined ? deps.mailer : createMailer(cfg.smtpUrl, cfg.mailFrom);
@@ -21,7 +22,7 @@ export function createServer(cfg: Config, deps: { mailer?: Mailer | null } = {})
   return {
     http, game,
     listen: (port = cfg.port, host = cfg.host) => new Promise<void>((resolve) => http.listen(port, host, resolve)),
-    close: () => new Promise<void>((resolve) => { game.stop(); accounts.flush(); gateway.close(); http.closeAllConnections?.(); http.close(() => resolve()); }),
+    close: () => new Promise<void>((resolve) => { game.stop(); gateway.close(); http.closeAllConnections?.(); http.close(() => { accounts.close(); resolve(); }); }),
   };
 }
 

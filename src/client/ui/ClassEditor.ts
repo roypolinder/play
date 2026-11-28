@@ -6,6 +6,7 @@ import { cloneLoadout, DEFAULT_CLASSES, effectiveStats, sanitizeLoadout, type Lo
 import { PERK_TIERS } from '@shared/perks';
 import { MAX_STREAKS, STREAKS, STREAK_IDS, type StreakId } from '@shared/streaks';
 import { WEAPONS, WEAPON_IDS, type WeaponId } from '@shared/weapons';
+import { gunPicture } from '../render/GunPreview';
 import { el } from './dom';
 
 const KEY = 'coj-classes-v2';
@@ -87,6 +88,18 @@ export class ClassEditor {
     return b;
   }
 
+  /** Weapon card with a picture of the actual in-game model. */
+  private weaponCard(id: WeaponId, selected: boolean, l: Loadout, onClick: () => void): HTMLButtonElement {
+    const w = WEAPONS[id], lv = WEAPON_LEVEL[id], locked = lv > this.level;
+    const b = el('button', `wcard${selected ? ' sel' : ''}${locked ? ' dis' : ''}`);
+    const pic = gunPicture(id, selected && w.slot === 'primary' ? l.att : []);
+    if (pic) { const img = el('img'); img.src = pic; img.alt = w.name; img.draggable = false; b.append(img); }
+    b.append(el('b', '', w.name), el('small', '', locked ? `Unlocks at level ${lv}` : `${w.cat} · ${w.dmg}${w.pellets > 1 ? `×${w.pellets}` : ''} dmg`));
+    if (locked) b.append(el('span', 'lock', `LVL ${lv}`));
+    if (!locked) b.onclick = onClick;
+    return b;
+  }
+
   private statBars(l: Loadout): HTMLElement {
     const s = effectiveStats(l.primary, l.att, l.perks);
     const c = (v: number) => Math.max(0.04, Math.min(1, v));
@@ -136,40 +149,44 @@ export class ClassEditor {
 
     const grid = el('div', 'ce-grid');
 
+    // left: weapon pickers with pictures
     const c1 = el('div', 'ce-col');
     c1.appendChild(el('h3', '', 'PRIMARY WEAPON'));
-    for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'primary')) {
-      const w = WEAPONS[id];
-      const lv = WEAPON_LEVEL[id];
-      c1.appendChild(this.opt(w.name, lv > this.level ? `Unlocks at level ${lv}` : null, l.primary === id, lv > this.level, () => { l.primary = id as WeaponId; l.att = []; this.commit(); }, lv > this.level ? `LVL ${lv}` : w.cat));
+    const pg = el('div', 'wgrid');
+    for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'primary')) pg.appendChild(this.weaponCard(id, l.primary === id, l, () => { l.primary = id as WeaponId; l.att = []; this.commit(); }));
+    c1.appendChild(pg);
+    c1.appendChild(el('h3', '', 'SECONDARY'));
+    const sg = el('div', 'wgrid');
+    for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'secondary')) sg.appendChild(this.weaponCard(id, l.secondary === id, l, () => { l.secondary = id as WeaponId; this.commit(); }));
+    c1.appendChild(sg);
+    c1.appendChild(el('h3', '', 'LETHAL'));
+    for (const e of Object.values(LETHALS)) {
+      c1.appendChild(this.opt(e.name, e.desc, l.lethal === e.id, false, () => { l.lethal = e.id as LethalId; this.commit(); }));
     }
-    c1.appendChild(el('h3', '', `ATTACHMENTS (${l.att.length}/2)`));
-    const cat = WEAPONS[l.primary].cat;
+    grid.appendChild(c1);
+
+    // middle: big picture of the build, stats, attachments
+    const c2 = el('div', 'ce-col');
+    const wdef = WEAPONS[l.primary];
+    const hero = el('div', 'hero');
+    const big = gunPicture(l.primary, l.att, 640, 260);
+    if (big) { const img = el('img'); img.src = big; img.alt = wdef.name; img.draggable = false; hero.append(img); }
+    hero.append(el('b', '', wdef.name.toUpperCase()), el('small', '', wdef.cat));
+    c2.appendChild(hero);
+    c2.appendChild(el('h3', '', 'STATS'));
+    c2.appendChild(this.statBars(l));
+    c2.appendChild(el('h3', '', `ATTACHMENTS (${l.att.length}/2)`));
+    const cat = wdef.cat;
     const avail = Object.values(ATTACHMENTS).filter((a) => a.cats.includes(cat));
-    if (!avail.length) c1.appendChild(el('p', 'hint', 'No attachments for this weapon.'));
+    if (!avail.length) c2.appendChild(el('p', 'hint', 'No attachments for this weapon.'));
     for (const a of avail) {
       const on = l.att.includes(a.id);
       const lv = ATTACHMENT_LEVEL[a.id];
-      c1.appendChild(this.opt(a.name, lv > this.level ? `Unlocks at level ${lv}` : a.desc, on, lv > this.level || (!on && l.att.length >= 2), () => {
+      c2.appendChild(this.opt(a.name, lv > this.level ? `Unlocks at level ${lv}` : a.desc, on, lv > this.level || (!on && l.att.length >= 2), () => {
         l.att = on ? l.att.filter((x) => x !== a.id) : [...l.att, a.id as AttachmentId];
         this.commit();
       }, lv > this.level ? `LVL ${lv}` : undefined));
     }
-    grid.appendChild(c1);
-
-    const c2 = el('div', 'ce-col');
-    c2.appendChild(el('h3', '', 'SECONDARY'));
-    for (const id of WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'secondary')) {
-      const w = WEAPONS[id];
-      const lv = WEAPON_LEVEL[id];
-      c2.appendChild(this.opt(w.name, lv > this.level ? `Unlocks at level ${lv}` : `${w.dmg} dmg · ${w.mag} rounds`, l.secondary === id, lv > this.level, () => { l.secondary = id as WeaponId; this.commit(); }, lv > this.level ? `LVL ${lv}` : w.cat));
-    }
-    c2.appendChild(el('h3', '', 'LETHAL'));
-    for (const e of Object.values(LETHALS)) {
-      c2.appendChild(this.opt(e.name, e.desc, l.lethal === e.id, false, () => { l.lethal = e.id as LethalId; this.commit(); }));
-    }
-    c2.appendChild(el('h3', '', `${WEAPONS[l.primary].name.toUpperCase()} STATS`));
-    c2.appendChild(this.statBars(l));
     grid.appendChild(c2);
 
     const c3 = el('div', 'ce-col');

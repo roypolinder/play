@@ -13,7 +13,7 @@ npm run typecheck
 npm run build      # -> dist/client (static) + dist/server/index.js (single-file server)
 ```
 
-## Deploy (VPS with Caddy + systemd)
+## Deploy (VPS with Caddy + systemd, Node 22.13+)
 ```bash
 git clone https://github.com/roypolinder/play.git && cd play
 ./deploy.sh        # re-run after every `git pull`; SKIP_TESTS=1 to skip the test run
@@ -53,7 +53,9 @@ tests        vitest: shared logic + server integration
 ## Accounts
 
 Players can register and sign in from the menu. XP, level, win/loss stats and saved classes are kept per account in
-`$DATA_DIR/accounts.json` (`/var/lib/callofjemoeder` on the VPS, created by `deploy.sh`; back this file up).
+a SQLite database, `$DATA_DIR/accounts.db` (`/var/lib/callofjemoeder` on the VPS, created by `deploy.sh`). It runs in WAL mode, so a crash
+or power loss never corrupts it, and an old `accounts.json` is imported automatically on first start (renamed `.migrated`).
+The server writes a consistent backup to `$DATA_DIR/backups/` every 24 h (newest 14 kept). Needs Node 22.13+ (`node:sqlite` is built in, no native modules).
 Passwords are hashed with scrypt, session tokens are stored only as hashes, and sign-in is rate limited per IP.
 Guests can still play without an account.
 
@@ -78,7 +80,7 @@ Guests can still play without an account.
 
 - A dropped connection keeps your slot for 25 s; the client reconnects automatically and you respawn in the same match.
 - Friends: add by username, see who is online and in which room, join with one click.
-- `deploy.sh` installs a nightly backup of `accounts.json` (14 copies in `/var/backups/callofjemoeder`).
+- The server backs up `accounts.db` daily (14 copies in `$DATA_DIR/backups`). Copy that folder off the machine now and then.
 
 ## Domination
 

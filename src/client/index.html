@@ -52,7 +52,7 @@
       <div class="brand">CALL OF <span>JEMOEDER</span><small id="brandsub">ARENA WARFARE</small></div>
       <nav>
         <button id="nav-resume" class="navbtn hidden">RESUME</button>
-        <button id="nav-home" class="navbtn on">HOME</button>
+        <button id="nav-home" class="navbtn on">PLAY</button>
         <button id="nav-play" class="navbtn">CUSTOM GAME</button>
         <button id="nav-class" class="navbtn">CREATE A CLASS</button>
         <button id="nav-friends" class="navbtn">FRIENDS</button>
@@ -63,37 +63,54 @@
       <p class="keys"><b>WASD</b> move · <b>Space</b> jump · <b>LMB</b> fire · <b>RMB</b> aim · <b>R</b> reload · <b>1/2</b> or wheel switch · <b>C</b> crouch · <b>Q/E</b> lean · <b>G</b> grenade · <b>Tab</b> scores · <b>Enter</b> chat</p>
     </div>
 
-    <section id="p-home" class="panel">
-      <h2>HOME</h2>
-      <div id="acct">
-        <div id="acct-guest">
-          <div class="lbl">ACCOUNT</div>
-          <div class="row">
-            <input id="acct-name" maxlength="16" placeholder="username" autocomplete="username" spellcheck="false">
-            <input id="acct-email" class="hidden" type="email" maxlength="120" placeholder="email" autocomplete="email" spellcheck="false">
-            <input id="acct-pass" type="password" maxlength="100" placeholder="password" autocomplete="current-password">
-            <button id="acct-login">Sign in</button>
-            <button id="acct-register">Register</button>
-            <button id="acct-resend" class="hidden">Resend email</button>
+    <section id="p-home" class="panel home">
+      <div class="homegrid">
+        <div class="homemain">
+          <div class="sec">PLAY</div>
+          <div id="modes">
+            <button id="go-bots" class="modecard"><i class="mtag">SOLO / PARTY</i><b>PLAY VS BOTS</b><span>Instant 3v3 action. Bots fill the teams, invite friends with a code.</span></button>
+            <button id="go-quick" class="modecard"><i class="mtag">ONLINE</i><b>QUICK MATCH</b><span>Jump into a 2v2 with real players. Starts when the lobby is full.</span></button>
+            <button id="go-ranked" class="modecard ranked"><i class="mtag" id="ranked-tag">ACCOUNT NEEDED</i><b>RANKED 2v2</b><span id="ranked-sub">Competitive, rating-based matchmaking. Real players only.</span></button>
+            <button id="go-custom" class="modecard"><i class="mtag">YOUR RULES</i><b>CUSTOM GAME</b><span>Pick size, mode and map. Private codes or the public browser.</span></button>
           </div>
-          <div id="acct-msg">Sign in to save your XP and classes.</div>
+          <div id="err"></div>
         </div>
-        <div id="acct-user" class="hidden">
-          <div class="row"><span id="lvl">1</span><b id="acct-who"></b><span id="rankbadge"></span><span id="xpnum"></span><button id="acct-logout">Sign out</button></div>
-          <div id="xpbar"><div id="xpfill"></div></div>
-        </div>
+        <aside class="homeside">
+          <div id="acct">
+            <div id="acct-guest">
+              <div class="guestcard">
+                <div class="gtitle">Playing as guest</div>
+                <p>Your XP, level, ranked rating and classes are <b>not saved</b>. Create a free account to keep them.</p>
+                <div class="row tight"><button id="acct-open-login" class="primary sm">Sign in</button><button id="acct-open-register">Create account</button></div>
+              </div>
+              <form id="acct-form" class="hidden" autocomplete="on" onsubmit="return false">
+                <div class="seg"><button type="button" id="acct-tab-login" class="on">Sign in</button><button type="button" id="acct-tab-register">Create account</button></div>
+                <input id="acct-name" maxlength="16" placeholder="Username" autocomplete="username" spellcheck="false">
+                <input id="acct-email" class="hidden" type="email" maxlength="120" placeholder="Email (for the confirmation link)" autocomplete="email" spellcheck="false">
+                <input id="acct-pass" type="password" maxlength="100" placeholder="Password (min. 6 characters)" autocomplete="current-password">
+                <button type="submit" id="acct-submit" class="primary full">SIGN IN</button>
+                <div id="acct-msg"></div>
+                <div class="row tight"><button type="button" id="acct-resend" class="link hidden">Resend confirmation email</button><button type="button" id="acct-cancel" class="link">Continue as guest</button></div>
+              </form>
+            </div>
+            <div id="acct-user" class="hidden">
+              <div class="row tight"><span id="lvl">1</span><div class="whobox"><b id="acct-who"></b><span id="rankbadge"></span></div><button id="acct-logout" class="link">Sign out</button></div>
+              <div id="xpbar"><div id="xpfill"></div></div>
+              <div id="xpnum"></div>
+            </div>
+          </div>
+          <div class="card" id="callsign-card">
+            <label for="name" class="lbl">CALLSIGN</label>
+            <input id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name in matches">
+            <small id="name-hint">Guests can pick any name. Signed-in players use their account name.</small>
+          </div>
+          <div class="card cls-sum">
+            <div class="rowsb"><span class="lbl">ACTIVE CLASS</span><button id="edit-class" class="link">Edit loadout</button></div>
+            <div id="clssum"></div>
+          </div>
+          <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
+        </aside>
       </div>
-      <p id="gpuwarn" class="hidden"><b>Graphics acceleration is off in your browser</b>, so the game runs on the CPU and will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then relaunch. Check <code>chrome://gpu</code>: WebGL should say "Hardware accelerated". Lighter settings were applied for you.</p>
-      <label>Callsign <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
-      <label>Bot difficulty <select id="h-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
-      <div id="modes">
-        <button id="go-bots" class="modecard"><b>PLAY VS BOTS</b><span>Instant action. Bots fill the teams. Share the room code to party up with friends.</span></button>
-        <button id="go-ranked" class="modecard ranked"><b>RANKED 2v2</b><span id="ranked-sub">Competitive. Real players only, rating-based matchmaking. Needs an account.</span></button>
-        <button id="go-quick" class="modecard"><b>QUICK MATCH</b><span>Random players. Real players only: the match starts when the 2v2 lobby is full.</span></button>
-        <button id="go-custom" class="modecard"><b>CUSTOM GAME</b><span>1v1, 2v2, 3v3, 4v4. Private codes, public browser, bots on or off.</span></button>
-      </div>
-      <div id="err"></div>
-      <div class="cls-sum"><span class="lbl">ACTIVE CLASS</span><div id="clssum"></div></div>
     </section>
 
     <section id="p-play" class="panel hidden">
@@ -102,8 +119,8 @@
         <label>Mode <select id="c-mode"><option value="1">1v1</option><option value="2" selected>2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="0">Open room (up to 8)</option></select></label>
         <label>Game mode <select id="c-gmode"><option value="tdm" selected>Team Deathmatch</option><option value="dom">Domination</option></select></label>
         <label>Score to win <select id="c-score"><option>10</option><option>20</option><option selected>30</option><option>50</option></select></label>
-        <label>Bot difficulty <select id="c-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
         <label class="chk"><input type="checkbox" id="c-bots"> Fill empty slots with bots</label>
+        <label id="c-diff-row" class="hidden">Bot difficulty <select id="c-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
         <label class="chk"><input type="checkbox" id="c-public" checked> Show in public games</label>
       </div>
       <div class="mode">Without bots the match waits until every slot is a real player.</div>
@@ -135,6 +152,18 @@
       <label>Volume <input id="vol" type="range" min="0" max="100" step="1"></label>
       <label class="chk"><input id="shadows" type="checkbox"> Shadows (turn off if laggy)</label>
     </section>
+  </div>
+</div>
+<div id="dlg-bots" class="dlg hidden" role="dialog" aria-modal="true" aria-label="Play vs bots">
+  <div class="dlgbox">
+    <h2>PLAY VS BOTS</h2>
+    <p>How tough should the bots be?</p>
+    <div id="diffcards">
+      <button data-d="easy" class="diff"><b>EASY</b><span>Slow aim, forgiving. Good for warming up.</span></button>
+      <button data-d="normal" class="diff"><b>NORMAL</b><span>A fair fight.</span></button>
+      <button data-d="hard" class="diff"><b>HARD</b><span>Fast, accurate and aggressive.</span></button>
+    </div>
+    <div class="row"><button id="bots-start" class="primary">START</button><button id="bots-cancel">Cancel</button></div>
   </div>
 </div>
 <div id="touch" class="hidden"></div>

@@ -15,7 +15,7 @@ export interface Config {
   scoreLimit: number;
   /** Kick players who send no real input for this long (ms). */
   afkKickMs: number;
-  /** Where accounts.json lives; empty = keep accounts in memory only. */
+  /** Where the accounts database (accounts.db) lives; empty = keep accounts in memory only. */
   dataDir: string;
   /** Everything is unlocked for everybody (testing, or a private server of friends). */
   unlockAll: boolean;

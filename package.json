@@ -15,7 +15,7 @@
     "ci": "npm run typecheck && npm test && npm run build:client && npm run build:server"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "dependencies": {
     "nodemailer": "^10.6.1",

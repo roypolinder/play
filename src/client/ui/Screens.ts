@@ -2,8 +2,10 @@ import type { ClassEditor } from './ClassEditor';
 import { $, show } from './dom';
 import type { Difficulty } from '@shared/lobby';
 import { Leaderboard } from './Leaderboard';
+import { store } from '../core/storage';
 import { Lobby, randomCode, type JoinMode } from './Lobby';
 
+const DIFF_KEY = 'coj-bot-diff';
 type Panel = 'home' | 'play' | 'class' | 'friends' | 'board' | 'settings';
 
 export interface ScreenCallbacks {
@@ -19,6 +21,8 @@ export class Screens {
   private readonly panels: Record<Panel, HTMLElement> = { home: $('p-home'), play: $('p-play'), class: $('p-class'), friends: $('p-friends'), board: $('p-board'), settings: $('p-settings') };
   private readonly navs: Record<Panel, HTMLElement> = { home: $('nav-home'), play: $('nav-play'), class: $('nav-class'), friends: $('nav-friends'), board: $('nav-board'), settings: $('nav-settings') };
   private inGame = false;
+  /** `?panel=class` etc. opens that panel once on load (handy for links and screenshots). */
+  private deepUsed = false;
   private readonly lobby: Lobby;
   private readonly board = new Leaderboard();
 
@@ -28,17 +32,31 @@ export class Screens {
     $('nav-leave').onclick = () => cb.onLeave();
 
     const name = $<HTMLInputElement>('name'), room = $<HTMLInputElement>('room');
-    name.value = defaults.name;
+    name.value = defaults.name || `Player${Math.floor(1000 + Math.random() * 9000)}`;
     room.value = defaults.room;
     this.lobby = new Lobby((r, mode) => cb.onJoin(name.value, r, mode));
     const join = () => cb.onJoin(name.value, room.value, this.lobby.formSettings());
     $('play').onclick = join;
     for (const i of [name, room]) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && i === room) join(); });
-    $('go-bots').onclick = () => {
+    // Bot difficulty is only asked when the player actually picks something with bots.
+    let diff: Difficulty = (['easy', 'normal', 'hard'] as const).find((d) => d === store.get(DIFF_KEY)) ?? 'normal';
+    const dlg = $('dlg-bots');
+    const paintDiff = () => dlg.querySelectorAll<HTMLElement>('.diff').forEach((b) => b.classList.toggle('sel', b.dataset.d === diff));
+    dlg.querySelectorAll<HTMLElement>('.diff').forEach((b) => { b.onclick = () => { diff = b.dataset.d as Difficulty; paintDiff(); }; b.ondblclick = () => $('bots-start').click(); });
+    const closeDlg = () => show(dlg, false);
+    $('bots-cancel').onclick = closeDlg;
+    dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) closeDlg(); });
+    $('go-bots').onclick = () => { paintDiff(); show(dlg, true); $('bots-start').focus(); };
+    $('bots-start').onclick = () => {
+      closeDlg();
+      store.set(DIFF_KEY, diff);
       const code = randomCode('b');
       room.value = code;
-      cb.onJoin(name.value, code, { teamSize: 3, bots: true, scoreLimit: 30, difficulty: $<HTMLSelectElement>('h-diff').value as Difficulty, isPublic: false });
+      cb.onJoin(name.value, code, { teamSize: 3, bots: true, scoreLimit: 30, difficulty: diff, isPublic: false });
     };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dlg.classList.contains('hidden')) closeDlg(); });
+    $('c-bots').onchange = () => show($('c-diff-row'), $<HTMLInputElement>('c-bots').checked);
+    $('edit-class').onclick = () => this.panel('class');
     $('go-quick').onclick = async () => {
       this.error('Searching for a match…', false);
       const q = await this.lobby.quickMatch();
@@ -73,7 +91,10 @@ export class Screens {
     document.body.classList.toggle('ingame', inGame);
     show($('nav-resume'), inGame); show($('nav-leave'), inGame); show(this.navs.home, !inGame); show(this.navs.play, !inGame);
     $('brandsub').textContent = inGame ? 'PAUSED' : 'ARENA WARFARE';
-    this.panel(inGame ? 'class' : 'home');
+    show($('dlg-bots'), false);
+    const deep = new URLSearchParams(location.search).get('panel');
+    this.panel(inGame ? 'class' : (deep && deep in this.panels && !this.deepUsed ? (deep as Panel) : 'home'));
+    this.deepUsed = true;
     if (message) this.error(message);
   }
 

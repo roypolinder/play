@@ -11,6 +11,9 @@ export interface InputEvents {
   scoreboard: boolean;
 }
 
+/** Largest mouse movement (px) accepted in one event; anything bigger is a driver/browser glitch. */
+const MAX_LOOK_STEP = 400;
+
 export const detectTouch = (): boolean =>
   new URLSearchParams(location.search).has('touch') || window.matchMedia('(pointer: coarse)').matches;
 
@@ -35,20 +38,39 @@ export class Input {
   touchCrouch = false;
   private dx = 0;
   private dy = 0;
+  private lookIgnoreUntil = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     document.addEventListener('pointerlockchange', () => {
       if (this.touchMode) return;
       this.locked = document.pointerLockElement === this.canvas;
+      this.dx = this.dy = 0;
+      this.lookIgnoreUntil = performance.now() + 120;
       if (!this.locked) this.releaseAll();
       this.events.emit('lock', this.locked);
     });
     if (!this.touchMode) this.bindDesktop();
     window.addEventListener('blur', () => this.releaseAll());
+    window.addEventListener('focus', () => { this.dx = this.dy = 0; this.lookIgnoreUntil = performance.now() + 120; });
+  }
+
+  /**
+   * Mouse look. Chromium on Windows occasionally reports a single huge, bogus `movementX/Y` (a cursor jump when pointer lock
+   * starts, the window regains focus, a high-DPI/high-polling mouse hiccups, ...). Unfiltered it spins the camera by a random
+   * angle while the player is doing nothing. No real mouse moves hundreds of pixels in one event, so those events are
+   * dropped, and movement right after (re)locking is ignored.
+   */
+  private onMouseMove(e: MouseEvent): void {
+    if (!this.locked) return;
+    const mx = e.movementX, my = e.movementY;
+    if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
+    if (performance.now() < this.lookIgnoreUntil) return;
+    if (Math.abs(mx) > MAX_LOOK_STEP || Math.abs(my) > MAX_LOOK_STEP) return;
+    this.dx += mx; this.dy += my;
   }
 
   private bindDesktop(): void {
-    document.addEventListener('mousemove', (e) => { if (this.locked) { this.dx += e.movementX; this.dy += e.movementY; } });
+    document.addEventListener('mousemove', (e) => this.onMouseMove(e));
     document.addEventListener('mousedown', (e) => {
       if (!this.locked || this.typing) return;
       if (e.button === 0) { this.fireHeld = true; this.fireEdge = true; }

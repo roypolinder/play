@@ -38,14 +38,14 @@ describe('AccountStore', () => {
   });
   it('persists to disk and never stores the password or raw token', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coj-'));
-    const f = path.join(dir, 'accounts.json');
+    const f = path.join(dir, 'accounts.db');
     const s = new AccountStore(f);
     const r = await s.register('Saver', 'secret-pass');
     if (typeof r === 'string') throw new Error(r);
     s.addStats('saver', { xp: 450, kills: 3 });
     s.saveClasses('saver', [{ ...DEFAULT_CLASSES[2], name: 'Mine', streaks: ['uav', 'nope'] }]);
     s.flush();
-    const raw = fs.readFileSync(f, 'utf8');
+    const raw = fs.readFileSync(f).toString('latin1');
     expect(raw).not.toContain('secret-pass');
     expect(raw).not.toContain(r.token);
     const s2 = new AccountStore(f);
@@ -134,5 +134,31 @@ describe('friends', () => {
     rows = (await (await fetch(base + '/api/friends', { headers: hdr })).json()) as typeof rows;
     expect(rows[0]).toMatchObject({ online: true, room: 'hangout' });
     await ctx.server.close();
+  });
+});
+
+describe('AccountStore database', () => {
+  it('imports an old accounts.json once and keeps the original', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coj-'));
+    const salt = 'aa'.repeat(16), hash = 'bb'.repeat(32);
+    const old = { accounts: { oldie: { name: 'Oldie', salt, hash, created: 1, xp: 900, kills: 5, deaths: 2, wins: 1, losses: 0, friends: ['pal'], classes: null }, pal: { name: 'Pal', salt, hash, created: 2, xp: 10, kills: 0, deaths: 0, wins: 0, losses: 0, classes: null } }, sessions: {} };
+    fs.writeFileSync(path.join(dir, 'accounts.json'), JSON.stringify(old));
+    const s = new AccountStore(path.join(dir, 'accounts.db'));
+    expect(s.get('oldie')!.xp).toBe(900);
+    expect(s.friendKeys('oldie')).toEqual(['pal']);
+    expect(fs.existsSync(path.join(dir, 'accounts.json.migrated'))).toBe(true);
+    s.close();
+    expect(new AccountStore(path.join(dir, 'accounts.db')).get('pal')!.name).toBe('Pal');
+    fs.rmSync(dir, { recursive: true });
+  });
+  it('writes a consistent backup', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coj-'));
+    const s = new AccountStore(path.join(dir, 'accounts.db'));
+    await s.register('Backed', 'secret-pass');
+    s.startBackups(path.join(dir, 'backups'));
+    const out = s.backupNow()!;
+    s.close();
+    expect(new AccountStore(out).get('backed')!.name).toBe('Backed');
+    fs.rmSync(dir, { recursive: true });
   });
 });

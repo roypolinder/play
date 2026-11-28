@@ -27,10 +27,11 @@ if [ "$(id -u)" -ne 0 ]; then
   SUDO="sudo"
 fi
 
-# --- Node.js >= 20
-node_ok() { command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; }
+# --- Node.js >= 22.13
+# node:sqlite (the account database) is built in and unflagged from Node 22.13
+node_ok() { command -v node >/dev/null && node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)'; }
 if ! node_ok; then
-  say "Node.js >= 20 not found."
+  say "Node.js >= 22.13 not found."
   if command -v apt-get >/dev/null; then
     read -r -p "Install Node 22 from NodeSource (needs internet + sudo)? [y/N] " a
     if [[ "$a" =~ ^[Yy]$ ]]; then
@@ -38,7 +39,7 @@ if ! node_ok; then
       $SUDO apt-get install -y nodejs
     fi
   fi
-  node_ok || die "Please install Node.js 20+ and re-run."
+  node_ok || die "Please install Node.js 22.13+ and re-run."
 fi
 command -v systemctl >/dev/null || die "systemd is required."
 
@@ -107,7 +108,7 @@ Type=simple
 User=$SVC_USER
 WorkingDirectory=$APP_DIR/current
 EnvironmentFile=$ENV_FILE
-# accounts.json lives here: writable for the service user, kept across deploys and releases
+# accounts.db (SQLite) and its daily backups live here: writable for the service user, kept across deploys and releases
 StateDirectory=callofjemoeder
 StateDirectoryMode=0700
 Environment=DATA_DIR=/var/lib/callofjemoeder
@@ -177,8 +178,9 @@ $SUDO caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1 \
 $SUDO systemctl reload-or-restart caddy
 echo "Caddy serves https://$DOMAIN"
 
-# --- nightly backup of player accounts
-$SUDO "$SRC/scripts/backup.sh" --install >/dev/null && echo "Nightly accounts backup installed (/var/backups/callofjemoeder)"
+# --- backups: the server writes a consistent copy of accounts.db every 24 h to /var/lib/callofjemoeder/backups (newest 14 kept).
+# Remove the cron job of the old JSON-file setup, if present.
+$SUDO rm -f /etc/cron.d/callofjemoeder-backup /usr/local/bin/callofjemoeder-backup
 
 say "Done. Make sure DNS has an A record: $DOMAIN -> this server's IP"
 echo "Play at: https://$DOMAIN     Logs: sudo journalctl -u $SERVICE -f"
