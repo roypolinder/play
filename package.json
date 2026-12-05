@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "nodemailer": "^10.6.2",
-    "three": "^0.170.0",
+    "three": "^0.187.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
