@@ -18,7 +18,7 @@
     "node": ">=22.13"
   },
   "dependencies": {
-    "nodemailer": "^10.6.2",
+    "nodemailer": "^10.6.4",
     "three": "^0.187.0",
     "ws": "^8.18.0"
   },
